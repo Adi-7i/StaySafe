@@ -9,7 +9,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    Enum,
     ForeignKey,
     Index,
     Integer,
@@ -26,7 +25,7 @@ from stayeasy.core.constants import (
     BookingStatus,
     StayStatus,
 )
-from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum_type
 
 
 class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -55,12 +54,12 @@ class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         index=True,
     )
     source: Mapped[BookingSource] = mapped_column(
-        Enum(BookingSource, name="booking_source", native_enum=False, length=24),
+        str_enum_type(BookingSource, name="booking_source", length=24),
         nullable=False,
         default=BookingSource.ADVANCE,
     )
     status: Mapped[BookingStatus] = mapped_column(
-        Enum(BookingStatus, name="booking_status", native_enum=False, length=24),
+        str_enum_type(BookingStatus, name="booking_status", length=24),
         nullable=False,
         default=BookingStatus.PENDING,
         index=True,
@@ -144,7 +143,7 @@ class RoomAllocation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     end_date: Mapped[date] = mapped_column(Date, nullable=False)
     agreed_nightly_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     status: Mapped[AllocationStatus] = mapped_column(
-        Enum(AllocationStatus, name="allocation_status", native_enum=False, length=24),
+        str_enum_type(AllocationStatus, name="allocation_status", length=24),
         nullable=False,
         default=AllocationStatus.RESERVED,
         index=True,
@@ -172,7 +171,7 @@ class Stay(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         unique=True,
     )
     status: Mapped[StayStatus] = mapped_column(
-        Enum(StayStatus, name="stay_status", native_enum=False, length=24),
+        str_enum_type(StayStatus, name="stay_status", length=24),
         nullable=False,
         default=StayStatus.ACTIVE,
         index=True,

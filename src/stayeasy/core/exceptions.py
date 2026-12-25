@@ -170,7 +170,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 code="duplicate_record",
                 message="A record with the same unique identifier already exists.",
             )
-        if sqlstate == "23503":
+        if sqlstate in ("23503", "23001"):
             return _error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code="reference_conflict",

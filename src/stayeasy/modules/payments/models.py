@@ -9,7 +9,6 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
-    Enum,
     ForeignKey,
     Index,
     Integer,
@@ -22,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from stayeasy.core.constants import PaymentMethod, PaymentStatus, PaymentType
-from stayeasy.core.database import Base, UUIDPrimaryKeyMixin
+from stayeasy.core.database import Base, UUIDPrimaryKeyMixin, str_enum_type
 from stayeasy.core.time import utc_now
 
 
@@ -48,16 +47,16 @@ class Payment(Base, UUIDPrimaryKeyMixin):
         index=True,
     )
     payment_type: Mapped[PaymentType] = mapped_column(
-        Enum(PaymentType, name="payment_type", native_enum=False, length=24),
+        str_enum_type(PaymentType, name="payment_type", length=24),
         nullable=False,
         default=PaymentType.PAYMENT,
     )
     method: Mapped[PaymentMethod] = mapped_column(
-        Enum(PaymentMethod, name="payment_method", native_enum=False, length=24),
+        str_enum_type(PaymentMethod, name="payment_method", length=24),
         nullable=False,
     )
     status: Mapped[PaymentStatus] = mapped_column(
-        Enum(PaymentStatus, name="payment_status", native_enum=False, length=24),
+        str_enum_type(PaymentStatus, name="payment_status", length=24),
         nullable=False,
         default=PaymentStatus.RECORDED,
     )

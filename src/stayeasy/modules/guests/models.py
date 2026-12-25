@@ -2,11 +2,11 @@
 
 import uuid
 
-from sqlalchemy import Enum, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import ForeignKey, Index, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from stayeasy.core.constants import GuestIdType
-from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum_type
 
 
 class Guest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -32,7 +32,7 @@ class Guest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     id_type: Mapped[GuestIdType | None] = mapped_column(
-        Enum(GuestIdType, name="guest_id_type", native_enum=False, length=32),
+        str_enum_type(GuestIdType, name="guest_id_type", length=32),
         nullable=True,
     )
     id_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)

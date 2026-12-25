@@ -7,7 +7,6 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
-    Enum,
     ForeignKey,
     Index,
     String,
@@ -17,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from stayeasy.core.constants import StaffRole
-from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum_type
 
 
 class StaffUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -29,7 +28,7 @@ class StaffUser(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[StaffRole] = mapped_column(
-        Enum(StaffRole, name="staff_role", native_enum=False, length=32),
+        str_enum_type(StaffRole, name="staff_role", length=32),
         nullable=False,
         default=StaffRole.RECEPTIONIST,
     )

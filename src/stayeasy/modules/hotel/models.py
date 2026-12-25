@@ -6,7 +6,6 @@ from decimal import Decimal
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Enum,
     ForeignKey,
     Integer,
     Numeric,
@@ -17,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from stayeasy.core.constants import OperationalState
-from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum_type
 
 
 class Hotel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -125,7 +124,7 @@ class Room(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     base_rate_override: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     operational_state: Mapped[OperationalState] = mapped_column(
-        Enum(OperationalState, name="operational_state", native_enum=False, length=24),
+        str_enum_type(OperationalState, name="operational_state", length=24),
         nullable=False,
         default=OperationalState.READY,
         index=True,

@@ -5,9 +5,10 @@ import uuid
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
-from sqlalchemy import DateTime, Engine, MetaData, Uuid, create_engine, text
+from sqlalchemy import DateTime, Engine, Enum, MetaData, Uuid, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -48,6 +49,21 @@ class TimestampMixin:
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+def str_enum_type(enum_cls: type[StrEnum], *, name: str, length: int = 24) -> Enum:
+    """SQLAlchemy non-native Enum persisting ``StrEnum.value`` (not ``.name``).
+
+    Ensures database values match lowercase API values and PostgreSQL partial
+    constraints such as ``WHERE (status IN ('reserved', 'occupied'))``.
+    """
+    return Enum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        length=length,
+        values_callable=lambda cls: [member.value for member in cls],
     )
 
 

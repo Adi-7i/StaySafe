@@ -25,7 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from stayeasy.core.config import Settings, normalize_psycopg_url
 from stayeasy.core.db_guards import STAYEASY_DEV_DB_MARKER, STAYEASY_TEST_DB_MARKER
 
-_SAFE_IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+_SAFE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 
 DEV_MIGRATOR_ROLE = "stayeasy_migrator"
 DEV_RUNTIME_ROLE = "stayeasy_runtime"
@@ -346,8 +346,7 @@ def _ensure_database_and_grants(
 
             ext_available = conn.execute(
                 text(
-                    "SELECT available_version FROM pg_available_extensions "
-                    "WHERE name = 'btree_gist'"
+                    "SELECT default_version FROM pg_available_extensions WHERE name = 'btree_gist'"
                 )
             ).scalar_one_or_none()
             if ext_available is None:
