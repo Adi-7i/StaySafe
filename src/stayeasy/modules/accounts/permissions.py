@@ -35,10 +35,17 @@ class Permission(StrEnum):
     ROOMS_STATE_UPDATE = "rooms.state_update"
     ROOMS_HISTORY_READ = "rooms.history_read"
 
-    # Guests
+    # Guests (implemented in Phase 06)
     GUESTS_READ = "guests.read"
+    GUESTS_CREATE = "guests.create"
+    GUESTS_UPDATE = "guests.update"
     GUESTS_MANAGE = "guests.manage"
+    GUESTS_ARCHIVE = "guests.archive"
+    GUESTS_REACTIVATE = "guests.reactivate"
     GUESTS_READ_SENSITIVE = "guests.read_sensitive"
+    GUESTS_IDENTITY_READ = "guests.identity.read"
+    GUESTS_IDENTITY_MANAGE = "guests.identity.manage"
+    GUESTS_HISTORY_READ = "guests.history.read"
 
     # Bookings & Stays
     BOOKINGS_READ = "bookings.read"
@@ -93,9 +100,21 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(
         Permission.ROOMS_HISTORY_READ, "View room configuration and condition history.", True
     ),
-    PermissionMeta(Permission.GUESTS_READ, "Search and view guest profiles (masked IDs).", False),
-    PermissionMeta(Permission.GUESTS_MANAGE, "Create and update guest profiles.", False),
-    PermissionMeta(Permission.GUESTS_READ_SENSITIVE, "View unmasked guest ID & address.", False),
+    # Guest Management (Phase 06)
+    PermissionMeta(Permission.GUESTS_READ, "Search and view guest profiles (masked).", True),
+    PermissionMeta(Permission.GUESTS_CREATE, "Create new guest profiles.", True),
+    PermissionMeta(Permission.GUESTS_UPDATE, "Update operational guest profiles.", True),
+    PermissionMeta(Permission.GUESTS_MANAGE, "Full operational guest management.", True),
+    PermissionMeta(Permission.GUESTS_ARCHIVE, "Archive guest profiles without deletion.", True),
+    PermissionMeta(Permission.GUESTS_REACTIVATE, "Reactivate archived guest profiles.", True),
+    PermissionMeta(Permission.GUESTS_READ_SENSITIVE, "View sensitive guest details.", True),
+    PermissionMeta(
+        Permission.GUESTS_IDENTITY_READ, "View masked guest identification references.", True
+    ),
+    PermissionMeta(
+        Permission.GUESTS_IDENTITY_MANAGE, "Record/update masked guest ID references.", True
+    ),
+    PermissionMeta(Permission.GUESTS_HISTORY_READ, "View guest operational history.", True),
     PermissionMeta(Permission.BOOKINGS_READ, "View bookings, arrivals, departures.", False),
     PermissionMeta(Permission.BOOKINGS_CREATE, "Create reservations and walk-ins.", False),
     PermissionMeta(Permission.BOOKINGS_MANAGE, "Confirm/update bookings.", False),
@@ -120,7 +139,11 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.ROOMS_READ,
         Permission.ROOMS_STATE_UPDATE,
         Permission.GUESTS_READ,
+        Permission.GUESTS_CREATE,
+        Permission.GUESTS_UPDATE,
         Permission.GUESTS_MANAGE,
+        Permission.GUESTS_IDENTITY_READ,
+        Permission.GUESTS_IDENTITY_MANAGE,
         Permission.BOOKINGS_READ,
         Permission.BOOKINGS_CREATE,
         Permission.BOOKINGS_MANAGE,
@@ -142,6 +165,9 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.AUDIT_READ,
         Permission.ROOMS_MANAGE,
         Permission.ROOMS_HISTORY_READ,
+        Permission.GUESTS_ARCHIVE,
+        Permission.GUESTS_REACTIVATE,
+        Permission.GUESTS_HISTORY_READ,
         Permission.GUESTS_READ_SENSITIVE,
         Permission.BOOKINGS_OVERRIDE_RATE,
         Permission.STAYS_FORCE_CHECK_OUT,

@@ -115,6 +115,7 @@ def test_orm_mappers_configure_and_metadata_loaded() -> None:
         "rooms",
         "room_operational_condition_history",
         "guests",
+        "guest_identification_references",
         "bookings",
         "booking_occupants",
         "room_allocations",

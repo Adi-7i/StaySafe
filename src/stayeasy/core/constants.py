@@ -29,11 +29,20 @@ class ClimateType(StrEnum):
 class GuestIdType(StrEnum):
     """Supported guest identification document types."""
 
+    AADHAAR = "aadhaar"
     PASSPORT = "passport"
     NATIONAL_ID = "national_id"
     DRIVING_LICENSE = "driving_license"
     VOTER_ID = "voter_id"
     OTHER = "other"
+
+
+class IdVerificationStatus(StrEnum):
+    """Verification state for a guest identification reference."""
+
+    UNVERIFIED = "unverified"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
 
 
 class BookingSource(StrEnum):

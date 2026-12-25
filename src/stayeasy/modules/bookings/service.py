@@ -37,6 +37,7 @@ from stayeasy.modules.bookings.schemas import (
     StayExtendRequest,
 )
 from stayeasy.modules.guests.models import Guest
+from stayeasy.modules.guests.rules import OccupantParticipant, validate_booking_occupants
 from stayeasy.modules.hotel.models import Room
 from stayeasy.modules.payments.balance import LedgerEntrySummary, calculate_balance
 from stayeasy.modules.payments.models import Payment
@@ -145,12 +146,19 @@ def create_booking(
     room = _load_room_for_update(db, payload.room_id)
     if not room.is_active:
         raise ConflictError("Cannot book an inactive room.", code="room_inactive")
-    if payload.guest_count > room.effective_capacity:
-        raise BadRequestError(
-            f"Guest count ({payload.guest_count}) exceeds room capacity "
-            f"({room.effective_capacity}).",
-            code="capacity_exceeded",
-        )
+    validate_booking_occupants(
+        primary_guest_id=guest.id,
+        guest_count=payload.guest_count,
+        room_capacity=room.effective_capacity,
+        occupants=[
+            OccupantParticipant(
+                guest_id=occ.guest_id,
+                full_name=occ.full_name,
+                is_primary=occ.is_primary,
+            )
+            for occ in payload.occupants
+        ],
+    )
     if payload.auto_check_in and room.operational_state != OperationalState.READY:
         raise ConflictError(
             f"Room is currently '{room.operational_state.value}' and not ready for check-in.",

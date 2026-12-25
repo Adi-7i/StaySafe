@@ -18,7 +18,7 @@ from stayeasy.modules.bookings.models import (
     RoomAllocation,
     Stay,
 )
-from stayeasy.modules.guests.models import Guest
+from stayeasy.modules.guests.models import Guest, GuestIdentificationReference
 from stayeasy.modules.hotel.models import (
     Floor,
     Hotel,
@@ -35,6 +35,7 @@ __all__ = [
     "BookingOccupant",
     "Floor",
     "Guest",
+    "GuestIdentificationReference",
     "Hotel",
     "IdempotencyRecord",
     "LoginAttempt",
