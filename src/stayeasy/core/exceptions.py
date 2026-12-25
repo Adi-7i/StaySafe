@@ -126,6 +126,15 @@ def _extract_pg_sqlstate(exc: BaseException) -> str | None:
     return None
 
 
+def _extract_pg_constraint_name(exc: BaseException) -> str | None:
+    orig = getattr(exc, "orig", None)
+    diag = getattr(orig, "diag", None)
+    name = getattr(diag, "constraint_name", None)
+    if isinstance(name, str) and name:
+        return name
+    return None
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach safe, uniform exception handlers to the FastAPI application."""
 
@@ -185,6 +194,19 @@ def register_exception_handlers(app: FastAPI) -> None:
                 message="The requested room is already allocated for overlapping dates.",
             )
         if sqlstate == "23505":
+            cname = _extract_pg_constraint_name(exc)
+            if cname == "uq_stay_room_assignments_active_room":
+                return _error_response(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="room_currently_occupied",
+                    message="The selected room is already occupied by an active stay.",
+                )
+            if cname in ("uq_stay_room_assignments_active_stay", "uq_stays_booking_id"):
+                return _error_response(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="stay_already_active",
+                    message="This reservation already has an active stay or room assignment.",
+                )
             return _error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code="duplicate_record",

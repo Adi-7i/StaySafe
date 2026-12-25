@@ -82,6 +82,14 @@ class StayStatus(StrEnum):
     COMPLETED = "completed"
 
 
+class StayAssignmentStatus(StrEnum):
+    """Lifecycle states of a physical room assignment within a stay."""
+
+    ACTIVE = "active"
+    TRANSFERRED = "transferred"
+    ENDED = "ended"
+
+
 class PaymentType(StrEnum):
     """Ledger entry direction/kind for payments."""
 

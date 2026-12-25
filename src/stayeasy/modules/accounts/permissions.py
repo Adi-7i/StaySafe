@@ -53,11 +53,15 @@ class Permission(StrEnum):
     BOOKINGS_MANAGE = "bookings.manage"
     BOOKINGS_CANCEL = "bookings.cancel"
     BOOKINGS_OVERRIDE_RATE = "bookings.override_rate"
+    # Stays & Operations (implemented in Phase 08)
+    STAYS_READ = "stays.read"
     STAYS_CHECK_IN = "stays.check_in"
     STAYS_CHECK_OUT = "stays.check_out"
     STAYS_EXTEND = "stays.extend"
     STAYS_ROOM_CHANGE = "stays.room_change"
     STAYS_FORCE_CHECK_OUT = "stays.force_check_out"
+    STAYS_OCCUPANCY_READ = "stays.occupancy.read"
+    STAYS_HISTORY_READ = "stays.history.read"
 
     # Payments
     PAYMENTS_READ = "payments.read"
@@ -120,16 +124,27 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(Permission.BOOKINGS_MANAGE, "Confirm/amend reservations.", True),
     PermissionMeta(Permission.BOOKINGS_CANCEL, "Cancel reservations preserving history.", True),
     PermissionMeta(Permission.BOOKINGS_OVERRIDE_RATE, "Override nightly booking rate.", True),
-    PermissionMeta(Permission.STAYS_CHECK_IN, "Check guests in.", False),
-    PermissionMeta(Permission.STAYS_CHECK_OUT, "Check guests out.", False),
-    PermissionMeta(Permission.STAYS_EXTEND, "Extend active stays.", False),
-    PermissionMeta(Permission.STAYS_ROOM_CHANGE, "Change allocated room during stay.", False),
-    PermissionMeta(Permission.STAYS_FORCE_CHECK_OUT, "Override balance check on checkout.", False),
+    PermissionMeta(Permission.STAYS_READ, "View stays and active room assignments.", True),
+    PermissionMeta(Permission.STAYS_CHECK_IN, "Check guests in.", True),
+    PermissionMeta(Permission.STAYS_CHECK_OUT, "Check guests out.", True),
+    PermissionMeta(Permission.STAYS_EXTEND, "Extend active stays.", True),
+    PermissionMeta(Permission.STAYS_ROOM_CHANGE, "Change allocated room during stay.", True),
+    PermissionMeta(Permission.STAYS_FORCE_CHECK_OUT, "Override balance check on checkout.", True),
+    PermissionMeta(
+        Permission.STAYS_OCCUPANCY_READ,
+        "View arrivals, departures, in-house guests, and live occupancy.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.STAYS_HISTORY_READ,
+        "View stay lifecycle history and room assignment trail.",
+        True,
+    ),
     PermissionMeta(Permission.PAYMENTS_READ, "View payment history and balances.", False),
     PermissionMeta(Permission.PAYMENTS_RECORD, "Record incoming payments.", False),
     PermissionMeta(Permission.PAYMENTS_REFUND, "Record authorized refunds.", False),
     PermissionMeta(Permission.PAYMENTS_REVERSE, "Record authorized payment reversals.", False),
-    PermissionMeta(Permission.DASHBOARD_READ, "View operational dashboard summary.", False),
+    PermissionMeta(Permission.DASHBOARD_READ, "View operational dashboard summary.", True),
     PermissionMeta(Permission.REPORTS_READ, "View operational and financial reports.", False),
 )
 
@@ -148,10 +163,12 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.BOOKINGS_CREATE,
         Permission.BOOKINGS_MANAGE,
         Permission.BOOKINGS_CANCEL,
+        Permission.STAYS_READ,
         Permission.STAYS_CHECK_IN,
         Permission.STAYS_CHECK_OUT,
         Permission.STAYS_EXTEND,
         Permission.STAYS_ROOM_CHANGE,
+        Permission.STAYS_OCCUPANCY_READ,
         Permission.PAYMENTS_READ,
         Permission.PAYMENTS_RECORD,
         Permission.DASHBOARD_READ,
@@ -170,6 +187,7 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.GUESTS_HISTORY_READ,
         Permission.GUESTS_READ_SENSITIVE,
         Permission.BOOKINGS_OVERRIDE_RATE,
+        Permission.STAYS_HISTORY_READ,
         Permission.STAYS_FORCE_CHECK_OUT,
         Permission.PAYMENTS_REFUND,
         Permission.PAYMENTS_REVERSE,

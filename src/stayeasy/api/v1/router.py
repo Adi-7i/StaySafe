@@ -13,6 +13,7 @@ from stayeasy.modules.health.router import router as health_router
 from stayeasy.modules.hotel.router import router as hotel_router
 from stayeasy.modules.payments.router import router as payments_router
 from stayeasy.modules.reports.router import router as reports_router
+from stayeasy.modules.stays.router import router as stays_router
 
 # Runs before route-level DbSession so unauthenticated requests return 401
 # without checking out a DB connection or failing when DB is unconfigured.
@@ -25,6 +26,7 @@ api_v1_router.include_router(audit_router, dependencies=_protected)
 api_v1_router.include_router(hotel_router, dependencies=_protected)
 api_v1_router.include_router(guests_router, dependencies=_protected)
 api_v1_router.include_router(bookings_router, dependencies=_protected)
+api_v1_router.include_router(stays_router, dependencies=_protected)
 api_v1_router.include_router(availability_router, dependencies=_protected)
 api_v1_router.include_router(payments_router, dependencies=_protected)
 api_v1_router.include_router(reports_router, dependencies=_protected)

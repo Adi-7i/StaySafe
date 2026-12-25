@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,6 +24,7 @@ from stayeasy.core.constants import (
     AllocationStatus,
     BookingSource,
     BookingStatus,
+    StayAssignmentStatus,
     StayStatus,
 )
 from stayeasy.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum_type
@@ -177,7 +179,23 @@ class Stay(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Physical check-in/check-out lifecycle record distinct from reservation."""
 
     __tablename__ = "stays"
+    __table_args__ = (
+        CheckConstraint(
+            "actual_check_out_at IS NULL OR actual_check_out_at >= actual_check_in_at",
+            name="stay_valid_times",
+        ),
+        CheckConstraint(
+            "status = 'active' OR actual_check_out_at IS NOT NULL",
+            name="stay_completed_timestamp",
+        ),
+    )
 
+    hotel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("hotels.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
     booking_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("bookings.id", ondelete="CASCADE"),
@@ -207,3 +225,88 @@ class Stay(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     booking: Mapped[Booking] = relationship(back_populates="stay")
+    room_assignments: Mapped[list["StayRoomAssignment"]] = relationship(
+        back_populates="stay",
+        cascade="all, delete-orphan",
+        order_by="StayRoomAssignment.assigned_at.asc()",
+    )
+
+
+class StayRoomAssignment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Tracks actual physical room occupancy intervals during a stay.
+
+    Partial unique indexes enforce at the PostgreSQL level that:
+    - a physical room cannot have two simultaneous active assignments;
+    - a single-room stay cannot have two simultaneous active room assignments.
+    """
+
+    __tablename__ = "stay_room_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= assigned_at",
+            name="stay_assignment_valid_times",
+        ),
+        CheckConstraint(
+            "status = 'active' OR ended_at IS NOT NULL",
+            name="stay_assignment_ended_timestamp",
+        ),
+        Index(
+            "uq_stay_room_assignments_active_room",
+            "room_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index(
+            "uq_stay_room_assignments_active_stay",
+            "stay_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index("ix_stay_room_assignments_stay_assigned", "stay_id", "assigned_at"),
+    )
+
+    hotel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("hotels.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    stay_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("stays.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    room_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("rooms.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    allocation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("room_allocations.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[StayAssignmentStatus] = mapped_column(
+        str_enum_type(StayAssignmentStatus, name="stay_assignment_status", length=24),
+        nullable=False,
+        default=StayAssignmentStatus.ACTIVE,
+        index=True,
+    )
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("staff_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    ended_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("staff_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    change_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    stay: Mapped[Stay] = relationship(back_populates="room_assignments")

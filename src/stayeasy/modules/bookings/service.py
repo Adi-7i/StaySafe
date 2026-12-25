@@ -10,23 +10,30 @@ from sqlalchemy import and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from stayeasy.core.config import Settings
+from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import (
     ACTIVE_ALLOCATION_STATUSES,
     AllocationStatus,
     BookingSource,
     BookingStatus,
     OperationalState,
+    StayAssignmentStatus,
     StayStatus,
 )
 from stayeasy.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from stayeasy.core.money import quantize_money
-from stayeasy.core.time import nights_between, utc_now
+from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.audit.service import record_audit
-from stayeasy.modules.bookings.models import Booking, BookingOccupant, RoomAllocation, Stay
+from stayeasy.modules.bookings.models import (
+    Booking,
+    BookingOccupant,
+    RoomAllocation,
+    Stay,
+    StayRoomAssignment,
+)
 from stayeasy.modules.bookings.rules import (
     compute_expected_stay_amount,
     ensure_booking_transition,
@@ -45,9 +52,14 @@ from stayeasy.modules.bookings.schemas import (
 from stayeasy.modules.guests.models import Guest
 from stayeasy.modules.guests.rules import OccupantParticipant, validate_booking_occupants
 from stayeasy.modules.hotel.models import Hotel, Room
-from stayeasy.modules.payments.balance import LedgerEntrySummary, calculate_balance
 from stayeasy.modules.payments.idempotency import compute_request_hash, verify_idempotency_match
-from stayeasy.modules.payments.models import IdempotencyRecord, Payment
+from stayeasy.modules.payments.models import IdempotencyRecord
+from stayeasy.modules.stays.service import (
+    execute_check_in_in_session,
+    execute_check_out_in_session,
+    execute_extend_stay_in_session,
+    execute_room_transfer_in_session,
+)
 
 _RESERVATION_IDEM_SCOPE = "reservation:create"
 
@@ -149,14 +161,6 @@ def _active_allocation(booking: Booking) -> RoomAllocation | None:
         if alloc.status in ACTIVE_ALLOCATION_STATUSES:
             return alloc
     return None
-
-
-def _get_booking_balance(db: Session, booking: Booking) -> Decimal:
-    rows = db.execute(
-        select(Payment.payment_type, Payment.amount).where(Payment.booking_id == booking.id)
-    ).all()
-    summaries = [LedgerEntrySummary(payment_type=row[0], amount=row[1]) for row in rows]
-    return calculate_balance(booking.expected_amount, summaries).outstanding_balance
 
 
 def _resolve_nightly_rate(
@@ -364,13 +368,27 @@ def _create_booking_tx(
     db.add(allocation)
 
     if payload.auto_check_in:
+        db.flush()
+        stay_row = Stay(
+            hotel_id=room.hotel_id,
+            booking_id=booking.id,
+            status=StayStatus.ACTIVE,
+            actual_check_in_at=now,
+            checked_in_by_id=actor.user_id,
+            notes=payload.notes,
+        )
+        db.add(stay_row)
+        db.flush()
         db.add(
-            Stay(
-                booking_id=booking.id,
-                status=StayStatus.ACTIVE,
-                actual_check_in_at=now,
-                checked_in_by_id=actor.user_id,
-                notes=payload.notes,
+            StayRoomAssignment(
+                hotel_id=room.hotel_id,
+                stay_id=stay_row.id,
+                room_id=room.id,
+                allocation_id=allocation.id,
+                status=StayAssignmentStatus.ACTIVE,
+                assigned_at=now,
+                assigned_by_id=actor.user_id,
+                change_reason="walk_in_auto_check_in",
             )
         )
 
@@ -704,47 +722,14 @@ def check_in_booking(
     payload: CheckInRequest,
     actor: AuthenticatedActor,
 ) -> Booking:
-    booking = _load_booking(db, booking_id)
-    ensure_booking_transition(booking.status, BookingStatus.CHECKED_IN)
-    alloc = _active_allocation(booking)
-    if alloc is None:
-        raise ConflictError("No active room allocation found for this booking.")
-    room = _load_room_for_update(db, alloc.room_id)
-    if not room.is_active:
-        raise ConflictError("Cannot check in to an inactive room.", code="room_inactive")
-    if room.operational_state != OperationalState.READY:
-        raise ConflictError(
-            f"Room is currently '{room.operational_state.value}' and not ready for check-in.",
-            code="room_not_ready",
-        )
-
-    now = utc_now()
-    old_status = booking.status
-    booking.status = BookingStatus.CHECKED_IN
-    alloc.status = AllocationStatus.OCCUPIED
-    stay = Stay(
-        booking_id=booking.id,
-        status=StayStatus.ACTIVE,
-        actual_check_in_at=now,
-        checked_in_by_id=actor.user_id,
-        notes=payload.notes,
-    )
-    db.add(stay)
-    db.flush()
-    record_audit(
+    booking, _ = execute_check_in_in_session(
         db,
-        actor_id=actor.user_id,
-        action="stay.checked_in",
-        target_type="booking",
-        target_id=booking.id,
-        old_values={"status": old_status},
-        new_values={
-            "status": booking.status,
-            "room_id": room.id,
-            "actual_check_in_at": now,
-        },
+        booking_id=booking_id,
+        notes=payload.notes,
+        actor=actor,
+        settings=get_settings(),
+        require_confirmed=False,
     )
-    db.commit()
     return _load_booking(db, booking.id)
 
 
@@ -756,57 +741,14 @@ def check_out_booking(
     actor: AuthenticatedActor,
     settings: Settings,
 ) -> Booking:
-    booking = _load_booking(db, booking_id)
-    ensure_booking_transition(booking.status, BookingStatus.CHECKED_OUT)
-    outstanding = _get_booking_balance(db, booking)
-    if outstanding > Decimal("0.00") and not settings.allow_checkout_with_balance:
-        if not payload.override_balance_check:
-            raise ConflictError(
-                f"Cannot check out with outstanding balance of {outstanding}.",
-                code="outstanding_balance",
-                details={"outstanding_balance": str(outstanding)},
-            )
-        if not actor.has_permission(Permission.STAYS_FORCE_CHECK_OUT):
-            raise ForbiddenError(
-                "Permission 'stays.force_check_out' is required to override balance check.",
-                code="force_checkout_forbidden",
-            )
-
-    now = utc_now()
-    booking.status = BookingStatus.CHECKED_OUT
-    if booking.stay is not None:
-        booking.stay.status = StayStatus.COMPLETED
-        booking.stay.actual_check_out_at = now
-        booking.stay.checked_out_by_id = actor.user_id
-        if payload.notes:
-            booking.stay.notes = payload.notes
-
-    rooms_moved_to_cleaning: list[str] = []
-    for alloc in booking.allocations:
-        if alloc.status in ACTIVE_ALLOCATION_STATUSES:
-            alloc.status = AllocationStatus.RELEASED
-            alloc.released_at = now
-            alloc.release_reason = "checkout"
-            room = _load_room_for_update(db, alloc.room_id)
-            room.operational_state = OperationalState.CLEANING
-            rooms_moved_to_cleaning.append(str(room.id))
-
-    db.flush()
-    record_audit(
+    booking, _, _, _ = execute_check_out_in_session(
         db,
-        actor_id=actor.user_id,
-        action="stay.checked_out",
-        target_type="booking",
-        target_id=booking.id,
-        old_values={"status": BookingStatus.CHECKED_IN},
-        new_values={
-            "status": booking.status,
-            "actual_check_out_at": now,
-            "outstanding_balance": outstanding,
-            "rooms_moved_to_cleaning": rooms_moved_to_cleaning,
-        },
+        booking_id=booking_id,
+        notes=payload.notes,
+        override_balance_check=payload.override_balance_check,
+        actor=actor,
+        settings=settings,
     )
-    db.commit()
     return _load_booking(db, booking.id)
 
 
@@ -817,70 +759,17 @@ def extend_stay(
     payload: StayExtendRequest,
     actor: AuthenticatedActor,
 ) -> Booking:
-    booking = _load_booking(db, booking_id)
-    if booking.status not in (BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN):
-        raise ConflictError(
-            f"Cannot extend booking in status '{booking.status.value}'.",
-            code="invalid_booking_status",
-        )
-    if payload.new_check_out_date <= booking.check_out_date:
-        raise BadRequestError(
-            "new_check_out_date must be strictly after the current check_out_date.",
-            code="invalid_extension_date",
-        )
-    alloc = _active_allocation(booking)
-    if alloc is None:
-        raise ConflictError("No active room allocation found to extend.")
-
-    room = _load_room_for_update(db, alloc.room_id)
-    _check_room_conflict(
+    booking, _ = execute_extend_stay_in_session(
         db,
-        room_id=room.id,
-        start_date=booking.check_out_date,
-        end_date=payload.new_check_out_date,
-        exclude_allocation_id=alloc.id,
+        booking_id=booking_id,
+        new_check_out_date=payload.new_check_out_date,
+        nightly_rate_override=payload.nightly_rate_override,
+        reason="Booking extension",
+        notes=payload.notes,
+        actor=actor,
+        settings=get_settings(),
+        require_active_stay=False,
     )
-
-    extra_rate = (
-        payload.nightly_rate_override
-        if payload.nightly_rate_override is not None
-        else booking.agreed_nightly_rate
-    )
-    if payload.nightly_rate_override is not None and not actor.has_permission(
-        Permission.BOOKINGS_OVERRIDE_RATE
-    ):
-        raise ForbiddenError(
-            "Permission 'bookings.override_rate' is required to override extension rate.",
-            code="rate_override_forbidden",
-        )
-
-    extra_nights = nights_between(booking.check_out_date, payload.new_check_out_date)
-    old_values = {
-        "check_out_date": booking.check_out_date,
-        "expected_amount": booking.expected_amount,
-    }
-    booking.check_out_date = payload.new_check_out_date
-    alloc.end_date = payload.new_check_out_date
-    booking.expected_amount = quantize_money(
-        booking.expected_amount + (quantize_money(extra_rate) * Decimal(extra_nights))
-    )
-    if payload.notes:
-        booking.notes = payload.notes
-    db.flush()
-    record_audit(
-        db,
-        actor_id=actor.user_id,
-        action="stay.extended",
-        target_type="booking",
-        target_id=booking.id,
-        old_values=old_values,
-        new_values={
-            "check_out_date": booking.check_out_date,
-            "expected_amount": booking.expected_amount,
-            "extension_rate": extra_rate,
-        },
-    )
-    db.commit()
     return _load_booking(db, booking.id)
 
 
@@ -892,103 +781,17 @@ def change_room(
     actor: AuthenticatedActor,
 ) -> Booking:
     """Atomically release current room allocation and create new room allocation."""
-    booking = _load_booking(db, booking_id)
-    if booking.status not in (
-        BookingStatus.PENDING,
-        BookingStatus.CONFIRMED,
-        BookingStatus.CHECKED_IN,
-    ):
-        raise ConflictError(
-            f"Cannot change room for booking in status '{booking.status.value}'.",
-            code="invalid_booking_status",
-        )
-    alloc = _active_allocation(booking)
-    if alloc is None:
-        raise ConflictError("No active room allocation found to change.")
-    if alloc.room_id == payload.new_room_id:
-        raise BadRequestError("New room must be different from the current room.")
-    if not (alloc.start_date <= payload.effective_date < alloc.end_date):
-        raise BadRequestError(
-            "effective_date must fall within the current allocation [start_date, end_date)."
-        )
-
-    new_room = _load_room_for_update(db, payload.new_room_id)
-    if not new_room.is_active:
-        raise ConflictError("Target room is inactive.", code="room_inactive")
-    if booking.guest_count > new_room.effective_capacity:
-        raise BadRequestError(
-            f"Guest count ({booking.guest_count}) exceeds target room capacity "
-            f"({new_room.effective_capacity}).",
-            code="capacity_exceeded",
-        )
-    if (
-        booking.status == BookingStatus.CHECKED_IN
-        and new_room.operational_state != OperationalState.READY
-    ):
-        raise ConflictError(
-            f"Target room is '{new_room.operational_state.value}' and not ready.",
-            code="room_not_ready",
-        )
-
-    _check_room_conflict(
+    booking, _ = execute_room_transfer_in_session(
         db,
-        room_id=new_room.id,
-        start_date=payload.effective_date,
-        end_date=alloc.end_date,
-    )
-
-    new_rate = _resolve_nightly_rate(
-        room=new_room,
-        override_rate=payload.nightly_rate_override,
+        booking_id=booking_id,
+        new_room_id=payload.new_room_id,
+        effective_date=payload.effective_date,
+        nightly_rate_override=payload.nightly_rate_override,
+        reason=payload.reason,
         actor=actor,
+        settings=get_settings(),
+        require_active_stay=False,
     )
-    if payload.nightly_rate_override is None:
-        new_rate = quantize_money(alloc.agreed_nightly_rate)
-
-    now = utc_now()
-    old_room_id = alloc.room_id
-    end_date = alloc.end_date
-    alloc.status = AllocationStatus.RELEASED
-    alloc.released_at = now
-    alloc.release_reason = payload.reason.strip()
-    if payload.effective_date > alloc.start_date:
-        alloc.end_date = payload.effective_date
-
-    new_alloc = RoomAllocation(
-        booking_id=booking.id,
-        room_id=new_room.id,
-        start_date=payload.effective_date,
-        end_date=end_date,
-        agreed_nightly_rate=new_rate,
-        status=(
-            AllocationStatus.OCCUPIED
-            if booking.status == BookingStatus.CHECKED_IN
-            else AllocationStatus.RESERVED
-        ),
-        created_by_id=actor.user_id,
-    )
-    db.add(new_alloc)
-
-    if booking.status == BookingStatus.CHECKED_IN:
-        old_room = _load_room_for_update(db, old_room_id)
-        old_room.operational_state = OperationalState.CLEANING
-
-    db.flush()
-    record_audit(
-        db,
-        actor_id=actor.user_id,
-        action="stay.room_changed",
-        target_type="booking",
-        target_id=booking.id,
-        old_values={"room_id": old_room_id},
-        new_values={
-            "room_id": new_room.id,
-            "effective_date": payload.effective_date,
-            "reason": payload.reason.strip(),
-            "new_allocation_id": new_alloc.id,
-        },
-    )
-    db.commit()
     return _load_booking(db, booking.id)
 
 

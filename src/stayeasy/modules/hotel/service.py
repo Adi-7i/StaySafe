@@ -11,6 +11,7 @@ from stayeasy.core.constants import (
     ACTIVE_ALLOCATION_STATUSES,
     ClimateType,
     OperationalState,
+    StayAssignmentStatus,
 )
 from stayeasy.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from stayeasy.core.logging import correlation_id_var
@@ -19,7 +20,7 @@ from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.audit.service import record_audit
-from stayeasy.modules.bookings.models import RoomAllocation
+from stayeasy.modules.bookings.models import RoomAllocation, StayRoomAssignment
 from stayeasy.modules.hotel.models import (
     Floor,
     Hotel,
@@ -656,7 +657,27 @@ def deactivate_room(
     reason: str,
     actor: AuthenticatedActor,
 ) -> Room:
-    room = get_room(db, room_id)
+    room = db.scalar(
+        select(Room)
+        .options(selectinload(Room.floor), selectinload(Room.room_type))
+        .where(Room.id == room_id)
+        .with_for_update()
+    )
+    if room is None:
+        raise NotFoundError("Room not found.")
+    active_stay_assignment = db.scalar(
+        select(StayRoomAssignment.id)
+        .where(
+            StayRoomAssignment.room_id == room.id,
+            StayRoomAssignment.status == StayAssignmentStatus.ACTIVE,
+        )
+        .limit(1)
+    )
+    if active_stay_assignment is not None:
+        raise ConflictError(
+            "Cannot deactivate a room that is currently occupied by an active stay.",
+            code="room_currently_occupied",
+        )
     active_alloc = db.scalar(
         select(RoomAllocation.id)
         .where(
@@ -697,7 +718,29 @@ def update_room_operational_state(
     payload: RoomStateUpdate,
     actor: AuthenticatedActor,
 ) -> Room:
-    room = get_room(db, room_id)
+    room = db.scalar(
+        select(Room)
+        .options(selectinload(Room.floor), selectinload(Room.room_type))
+        .where(Room.id == room_id)
+        .with_for_update()
+    )
+    if room is None:
+        raise NotFoundError("Room not found.")
+    if payload.operational_state != OperationalState.READY:
+        active_stay_assignment = db.scalar(
+            select(StayRoomAssignment.id)
+            .where(
+                StayRoomAssignment.room_id == room.id,
+                StayRoomAssignment.status == StayAssignmentStatus.ACTIVE,
+            )
+            .limit(1)
+        )
+        if active_stay_assignment is not None:
+            raise ConflictError(
+                "Cannot move an actively occupied room into cleaning or maintenance. "
+                "Transfer or check out the stay first.",
+                code="room_currently_occupied",
+            )
     old_state = room.operational_state
     ensure_operational_transition(old_state, payload.operational_state)
 
