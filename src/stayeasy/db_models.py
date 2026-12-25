@@ -27,13 +27,14 @@ from stayeasy.modules.hotel.models import (
     RoomOperationalConditionHistory,
     RoomType,
 )
-from stayeasy.modules.payments.models import IdempotencyRecord, Payment
+from stayeasy.modules.payments.models import FinancialAdjustment, IdempotencyRecord, Payment
 
 __all__ = [
     "AuditLog",
     "Base",
     "Booking",
     "BookingOccupant",
+    "FinancialAdjustment",
     "Floor",
     "Guest",
     "GuestIdentificationReference",

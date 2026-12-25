@@ -18,8 +18,13 @@ from stayeasy.core.config import Settings
 from stayeasy.core.exceptions import ConflictError, ForbiddenError
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
-from stayeasy.modules.payments.balance import BookingBalance, LedgerEntrySummary, calculate_balance
-from stayeasy.modules.payments.models import Payment
+from stayeasy.modules.payments.balance import (
+    AdjustmentEntrySummary,
+    BookingBalance,
+    LedgerEntrySummary,
+    calculate_balance,
+)
+from stayeasy.modules.payments.models import FinancialAdjustment, Payment
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +68,11 @@ class SqlAlchemyPaymentBalanceProvider:
             rows = db.execute(
                 select(Payment.payment_type, Payment.amount).where(Payment.booking_id == booking_id)
             ).all()
+            adj_rows = db.execute(
+                select(FinancialAdjustment.adjustment_type, FinancialAdjustment.amount).where(
+                    FinancialAdjustment.booking_id == booking_id
+                )
+            ).all()
         except SQLAlchemyError as exc:
             logger.warning(
                 "payment_balance_unavailable",
@@ -74,9 +84,12 @@ class SqlAlchemyPaymentBalanceProvider:
                 reason="Payment ledger query failed; balance could not be verified.",
             )
         summaries = [LedgerEntrySummary(payment_type=row[0], amount=row[1]) for row in rows]
+        adjustments = [
+            AdjustmentEntrySummary(adjustment_type=row[0], amount=row[1]) for row in adj_rows
+        ]
         return BalanceLookupResult(
             status="confirmed",
-            balance=calculate_balance(expected_amount, summaries),
+            balance=calculate_balance(expected_amount, summaries, adjustments),
         )
 
 

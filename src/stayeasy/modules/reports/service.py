@@ -19,8 +19,12 @@ from stayeasy.core.exceptions import BadRequestError
 from stayeasy.core.money import ZERO_MONEY, quantize_money
 from stayeasy.modules.bookings.models import Booking, RoomAllocation, Stay
 from stayeasy.modules.hotel.models import Room
-from stayeasy.modules.payments.balance import LedgerEntrySummary, calculate_balance
-from stayeasy.modules.payments.models import Payment
+from stayeasy.modules.payments.balance import (
+    AdjustmentEntrySummary,
+    LedgerEntrySummary,
+    calculate_balance,
+)
+from stayeasy.modules.payments.models import FinancialAdjustment, Payment
 from stayeasy.modules.reports.schemas import (
     CollectionsByMethod,
     DailyReportResponse,
@@ -150,10 +154,25 @@ def build_pending_balances_report(db: Session) -> PendingBalancesReportResponse:
     for b_id, p_type, amt in payment_rows:
         ledger_by_booking[b_id].append(LedgerEntrySummary(payment_type=p_type, amount=amt))
 
+    adj_rows = db.execute(
+        select(
+            FinancialAdjustment.booking_id,
+            FinancialAdjustment.adjustment_type,
+            FinancialAdjustment.amount,
+        ).where(FinancialAdjustment.booking_id.in_(booking_ids))
+    ).all()
+    adj_by_booking: dict[object, list[AdjustmentEntrySummary]] = defaultdict(list)
+    for b_id, a_type, amt in adj_rows:
+        adj_by_booking[b_id].append(AdjustmentEntrySummary(adjustment_type=a_type, amount=amt))
+
     items: list[PendingBalanceItem] = []
     total_outstanding = ZERO_MONEY
     for booking in bookings:
-        bal = calculate_balance(booking.expected_amount, ledger_by_booking[booking.id])
+        bal = calculate_balance(
+            booking.expected_amount,
+            ledger_by_booking[booking.id],
+            adj_by_booking[booking.id],
+        )
         if bal.outstanding_balance > ZERO_MONEY:
             total_outstanding += bal.outstanding_balance
             items.append(

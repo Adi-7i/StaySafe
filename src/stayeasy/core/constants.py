@@ -112,6 +112,28 @@ class PaymentStatus(StrEnum):
     RECORDED = "recorded"
 
 
+class PaymentRecordSource(StrEnum):
+    """Provenance of a recorded payment (no external gateway verification in Phase 09)."""
+
+    MANUAL_RECORD = "manual_record"
+
+
+class AdjustmentType(StrEnum):
+    """Kinds of immutable financial adjustments separate from received payments."""
+
+    DISCOUNT = "discount"
+    CHARGE_ADJUSTMENT = "charge_adjustment"
+
+
+class DerivedPaymentStatus(StrEnum):
+    """Payment status derived strictly from authoritative ledger totals."""
+
+    UNPAID = "unpaid"
+    PARTIALLY_PAID = "partially_paid"
+    PAID = "paid"
+    OVERPAID = "overpaid"
+
+
 ACTIVE_ALLOCATION_STATUSES: frozenset[AllocationStatus] = frozenset(
     {AllocationStatus.RESERVED, AllocationStatus.OCCUPIED}
 )

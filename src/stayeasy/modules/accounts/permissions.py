@@ -63,11 +63,15 @@ class Permission(StrEnum):
     STAYS_OCCUPANCY_READ = "stays.occupancy.read"
     STAYS_HISTORY_READ = "stays.history.read"
 
-    # Payments
+    # Payments & Financial Ledger (implemented in Phase 09)
     PAYMENTS_READ = "payments.read"
     PAYMENTS_RECORD = "payments.record"
+    PAYMENTS_HISTORY_READ = "payments.history.read"
     PAYMENTS_REFUND = "payments.refund"
     PAYMENTS_REVERSE = "payments.reverse"
+    PAYMENTS_DISCOUNT_APPLY = "payments.discount.apply"
+    PAYMENTS_ADJUST = "payments.adjust"
+    PAYMENTS_RECONCILE = "payments.reconcile"
 
     # Dashboard & Reports
     DASHBOARD_READ = "dashboard.read"
@@ -140,10 +144,30 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
         "View stay lifecycle history and room assignment trail.",
         True,
     ),
-    PermissionMeta(Permission.PAYMENTS_READ, "View payment history and balances.", False),
-    PermissionMeta(Permission.PAYMENTS_RECORD, "Record incoming payments.", False),
-    PermissionMeta(Permission.PAYMENTS_REFUND, "Record authorized refunds.", False),
-    PermissionMeta(Permission.PAYMENTS_REVERSE, "Record authorized payment reversals.", False),
+    PermissionMeta(Permission.PAYMENTS_READ, "View payment records and balances.", True),
+    PermissionMeta(Permission.PAYMENTS_RECORD, "Record incoming advance/partial payments.", True),
+    PermissionMeta(
+        Permission.PAYMENTS_HISTORY_READ,
+        "View chronological financial ledger history.",
+        True,
+    ),
+    PermissionMeta(Permission.PAYMENTS_REFUND, "Record authorized refunds.", True),
+    PermissionMeta(Permission.PAYMENTS_REVERSE, "Record authorized payment reversals.", True),
+    PermissionMeta(
+        Permission.PAYMENTS_DISCOUNT_APPLY,
+        "Apply authorized accommodation discounts.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.PAYMENTS_ADJUST,
+        "Apply authorized charge adjustments.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.PAYMENTS_RECONCILE,
+        "Run internal booking financial reconciliation checks.",
+        True,
+    ),
     PermissionMeta(Permission.DASHBOARD_READ, "View operational dashboard summary.", True),
     PermissionMeta(Permission.REPORTS_READ, "View operational and financial reports.", False),
 )
@@ -171,6 +195,7 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.STAYS_OCCUPANCY_READ,
         Permission.PAYMENTS_READ,
         Permission.PAYMENTS_RECORD,
+        Permission.PAYMENTS_HISTORY_READ,
         Permission.DASHBOARD_READ,
     }
 )
@@ -191,6 +216,9 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.STAYS_FORCE_CHECK_OUT,
         Permission.PAYMENTS_REFUND,
         Permission.PAYMENTS_REVERSE,
+        Permission.PAYMENTS_DISCOUNT_APPLY,
+        Permission.PAYMENTS_ADJUST,
+        Permission.PAYMENTS_RECONCILE,
         Permission.REPORTS_READ,
     }
 )
