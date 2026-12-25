@@ -19,7 +19,13 @@ from stayeasy.modules.bookings.models import (
     Stay,
 )
 from stayeasy.modules.guests.models import Guest
-from stayeasy.modules.hotel.models import Floor, Hotel, Room, RoomType
+from stayeasy.modules.hotel.models import (
+    Floor,
+    Hotel,
+    Room,
+    RoomOperationalConditionHistory,
+    RoomType,
+)
 from stayeasy.modules.payments.models import IdempotencyRecord, Payment
 
 __all__ = [
@@ -38,6 +44,7 @@ __all__ = [
     "RolePermission",
     "Room",
     "RoomAllocation",
+    "RoomOperationalConditionHistory",
     "RoomType",
     "StaffPermissionOverride",
     "StaffRoleAssignment",

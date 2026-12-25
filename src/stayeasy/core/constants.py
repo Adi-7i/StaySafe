@@ -19,6 +19,13 @@ class OperationalState(StrEnum):
     MAINTENANCE = "maintenance"
 
 
+class ClimateType(StrEnum):
+    """Authoritative AC / non-AC classification configured on room types."""
+
+    AC = "ac"
+    NON_AC = "non_ac"
+
+
 class GuestIdType(StrEnum):
     """Supported guest identification document types."""
 

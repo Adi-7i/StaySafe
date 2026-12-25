@@ -27,11 +27,13 @@ class Permission(StrEnum):
     ROLES_MANAGE = "roles.manage"
     AUDIT_READ = "audit.read"
 
-    # Hotel & Room Configuration (baseline for domain modules)
+    # Hotel & Room Configuration (implemented in Phase 05)
     HOTEL_MANAGE = "hotel.manage"
     ROOMS_READ = "rooms.read"
     ROOMS_MANAGE = "rooms.manage"
+    ROOMS_RATES_MANAGE = "rooms.rates_manage"
     ROOMS_STATE_UPDATE = "rooms.state_update"
+    ROOMS_HISTORY_READ = "rooms.history_read"
 
     # Guests
     GUESTS_READ = "guests.read"
@@ -80,11 +82,17 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(Permission.ROLES_READ, "View roles and permission catalog.", True),
     PermissionMeta(Permission.ROLES_MANAGE, "Assign roles and modify permissions.", True),
     PermissionMeta(Permission.AUDIT_READ, "View security and operational audit records.", True),
-    # Domain modules (existing Phase 01 foundation; business workflows pending finalization)
-    PermissionMeta(Permission.HOTEL_MANAGE, "Manage single-hotel configuration.", False),
-    PermissionMeta(Permission.ROOMS_READ, "View floors, room types, rooms, availability.", False),
-    PermissionMeta(Permission.ROOMS_MANAGE, "Create/update floors, room types, rooms.", False),
-    PermissionMeta(Permission.ROOMS_STATE_UPDATE, "Update cleaning/maintenance states.", False),
+    # Property & Room Management (Phase 05)
+    PermissionMeta(Permission.HOTEL_MANAGE, "Manage single-hotel configuration.", True),
+    PermissionMeta(Permission.ROOMS_READ, "View floors, room types, rooms, overview.", True),
+    PermissionMeta(Permission.ROOMS_MANAGE, "Create/update/toggle floors, types, rooms.", True),
+    PermissionMeta(
+        Permission.ROOMS_RATES_MANAGE, "Configure room type base rates & room overrides.", True
+    ),
+    PermissionMeta(Permission.ROOMS_STATE_UPDATE, "Update cleaning/maintenance states.", True),
+    PermissionMeta(
+        Permission.ROOMS_HISTORY_READ, "View room configuration and condition history.", True
+    ),
     PermissionMeta(Permission.GUESTS_READ, "Search and view guest profiles (masked IDs).", False),
     PermissionMeta(Permission.GUESTS_MANAGE, "Create and update guest profiles.", False),
     PermissionMeta(Permission.GUESTS_READ_SENSITIVE, "View unmasked guest ID & address.", False),
@@ -133,6 +141,7 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.ROLES_READ,
         Permission.AUDIT_READ,
         Permission.ROOMS_MANAGE,
+        Permission.ROOMS_HISTORY_READ,
         Permission.GUESTS_READ_SENSITIVE,
         Permission.BOOKINGS_OVERRIDE_RATE,
         Permission.STAYS_FORCE_CHECK_OUT,

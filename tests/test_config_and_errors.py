@@ -113,6 +113,7 @@ def test_orm_mappers_configure_and_metadata_loaded() -> None:
         "floors",
         "room_types",
         "rooms",
+        "room_operational_condition_history",
         "guests",
         "bookings",
         "booking_occupants",
