@@ -37,6 +37,7 @@ class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         CheckConstraint("guest_count >= 1", name="booking_guest_count_positive"),
         CheckConstraint("agreed_nightly_rate >= 0", name="booking_rate_non_negative"),
         CheckConstraint("expected_amount >= 0", name="booking_expected_non_negative"),
+        CheckConstraint("currency_code ~ '^[A-Z]{3}$'", name="booking_currency_iso3"),
         Index("ix_bookings_dates_status", "check_in_date", "check_out_date", "status"),
     )
 
@@ -68,10 +69,23 @@ class Booking(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     check_out_date: Mapped[date] = mapped_column(Date, nullable=False)
     guest_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     agreed_nightly_rate: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency_code: Mapped[str] = mapped_column(String(3), nullable=False, default="INR")
     expected_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    external_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    confirmed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("staff_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     cancelled_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("staff_users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("staff_users.id", ondelete="SET NULL"),

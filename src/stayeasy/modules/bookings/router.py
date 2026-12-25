@@ -1,14 +1,14 @@
-"""HTTP routes for reservations, walk-ins, check-in/out, extensions, and room changes."""
+"""HTTP routes for reservations, walk-ins, bookings, amendments, and stays."""
 
 import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 
 from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
-from stayeasy.core.constants import BookingStatus
+from stayeasy.core.constants import BookingSource, BookingStatus
 from stayeasy.core.pagination import PageResponse
 from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.modules.accounts.permissions import Permission
@@ -19,31 +19,45 @@ from stayeasy.modules.bookings.schemas import (
     BookingResponse,
     CheckInRequest,
     CheckOutRequest,
+    ReservationAmendRequest,
+    ReservationHistoryEntry,
     RoomChangeRequest,
     StayExtendRequest,
 )
 from stayeasy.modules.bookings.service import (
+    amend_reservation,
     cancel_booking,
     change_room,
     check_in_booking,
     check_out_booking,
     confirm_booking,
-    create_booking,
+    create_reservation_idempotent,
     extend_stay,
     get_booking,
+    get_reservation_history,
     list_arrivals,
     list_bookings,
     list_departures,
 )
 
-router = APIRouter(tags=["Bookings & Stays"])
+router = APIRouter(tags=["Reservations & Bookings"])
 
 
-@router.get("/bookings", response_model=PageResponse[BookingResponse], summary="List bookings")
+@router.get(
+    "/reservations",
+    response_model=PageResponse[BookingResponse],
+    summary="List reservations",
+)
+@router.get(
+    "/bookings",
+    response_model=PageResponse[BookingResponse],
+    summary="List bookings (alias)",
+)
 def read_bookings(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
     status_filter: BookingStatus | None = Query(default=None, alias="status"),
+    source_filter: BookingSource | None = Query(default=None, alias="source"),
     guest_id: uuid.UUID | None = Query(default=None),
     reference: str | None = Query(default=None, max_length=32),
     from_date: date | None = Query(default=None),
@@ -54,6 +68,7 @@ def read_bookings(
     items, total = list_bookings(
         db,
         status_filter=status_filter,
+        source_filter=source_filter,
         guest_id=guest_id,
         reference=reference,
         from_date=from_date,
@@ -70,26 +85,47 @@ def read_bookings(
 
 
 @router.post(
+    "/reservations",
+    response_model=BookingResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create reservation or walk-in (retry-safe with Idempotency-Key)",
+)
+@router.post(
     "/bookings",
     response_model=BookingResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Create reservation or walk-in booking",
+    summary="Create reservation or walk-in booking (alias)",
 )
 def add_booking(
     payload: BookingCreate,
+    response: Response,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_CREATE))],
     settings: Annotated[Settings, Depends(get_settings)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> BookingResponse:
-    return BookingResponse.model_validate(
-        create_booking(db, payload=payload, actor=actor, settings=settings)
+    booking_resp, replayed = create_reservation_idempotent(
+        db,
+        payload=payload,
+        actor=actor,
+        settings=settings,
+        idempotency_key=idempotency_key,
     )
+    if replayed:
+        response.status_code = status.HTTP_200_OK
+        response.headers["X-Idempotency-Replayed"] = "true"
+    return booking_resp
 
 
 @router.get(
+    "/reservations/{booking_id}",
+    response_model=BookingResponse,
+    summary="Get reservation details with allocations and stay",
+)
+@router.get(
     "/bookings/{booking_id}",
     response_model=BookingResponse,
-    summary="Get booking details with allocations and stay",
+    summary="Get booking details (alias)",
 )
 def read_booking(
     booking_id: uuid.UUID,
@@ -99,10 +135,31 @@ def read_booking(
     return BookingResponse.model_validate(get_booking(db, booking_id))
 
 
+@router.patch(
+    "/reservations/{booking_id}",
+    response_model=BookingResponse,
+    summary="Amend pre-check-in reservation atomically",
+)
+def amend_reservation_route(
+    booking_id: uuid.UUID,
+    payload: ReservationAmendRequest,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_MANAGE))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        amend_reservation(db, booking_id=booking_id, payload=payload, actor=actor)
+    )
+
+
+@router.post(
+    "/reservations/{booking_id}/confirm",
+    response_model=BookingResponse,
+    summary="Confirm pending reservation",
+)
 @router.post(
     "/bookings/{booking_id}/confirm",
     response_model=BookingResponse,
-    summary="Confirm pending reservation",
+    summary="Confirm pending reservation (alias)",
 )
 def confirm_booking_route(
     booking_id: uuid.UUID,
@@ -113,9 +170,14 @@ def confirm_booking_route(
 
 
 @router.post(
+    "/reservations/{booking_id}/cancel",
+    response_model=BookingResponse,
+    summary="Cancel reservation and release blocking allocation",
+)
+@router.post(
     "/bookings/{booking_id}/cancel",
     response_model=BookingResponse,
-    summary="Cancel reservation preserving history",
+    summary="Cancel reservation preserving history (alias)",
 )
 def cancel_booking_route(
     booking_id: uuid.UUID,
@@ -126,6 +188,19 @@ def cancel_booking_route(
     return BookingResponse.model_validate(
         cancel_booking(db, booking_id=booking_id, payload=payload, actor=actor)
     )
+
+
+@router.get(
+    "/reservations/{booking_id}/history",
+    response_model=list[ReservationHistoryEntry],
+    summary="Get reservation audit history",
+)
+def read_reservation_history(
+    booking_id: uuid.UUID,
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
+) -> list[ReservationHistoryEntry]:
+    return get_reservation_history(db, booking_id=booking_id)
 
 
 @router.post(

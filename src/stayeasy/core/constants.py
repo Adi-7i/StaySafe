@@ -46,10 +46,13 @@ class IdVerificationStatus(StrEnum):
 
 
 class BookingSource(StrEnum):
-    """How a booking originated."""
+    """How a reservation originated."""
 
     ADVANCE = "advance"
+    DIRECT = "direct"
+    PHONE = "phone"
     WALK_IN = "walk_in"
+    OTHER = "other"
 
 
 class BookingStatus(StrEnum):

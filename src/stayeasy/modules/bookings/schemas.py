@@ -3,6 +3,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -24,13 +25,15 @@ class OccupantInput(BaseModel):
 class BookingCreate(BaseModel):
     primary_guest_id: uuid.UUID
     room_id: uuid.UUID
-    source: BookingSource = BookingSource.ADVANCE
+    source: BookingSource = BookingSource.DIRECT
     check_in_date: date
     check_out_date: date
     guest_count: int = Field(default=1, ge=1, le=20)
     nightly_rate_override: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
+    external_reference: str | None = Field(default=None, max_length=100)
     occupants: list[OccupantInput] = Field(default_factory=list)
     notes: str | None = Field(default=None, max_length=1000)
+    # Phase 08 owns actual check-in & occupancy; stays False by default.
     auto_check_in: bool = False
 
     @model_validator(mode="after")
@@ -40,6 +43,19 @@ class BookingCreate(BaseModel):
         if self.auto_check_in and self.source != BookingSource.WALK_IN:
             raise ValueError("auto_check_in is only allowed for walk_in bookings.")
         return self
+
+
+class ReservationAmendRequest(BaseModel):
+    """Controlled pre-check-in reservation amendment."""
+
+    check_in_date: date | None = None
+    check_out_date: date | None = None
+    room_id: uuid.UUID | None = None
+    guest_count: int | None = Field(default=None, ge=1, le=20)
+    occupants: list[OccupantInput] | None = None
+    nightly_rate_override: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
+    notes: str | None = Field(default=None, max_length=1000)
+    reason: str = Field(min_length=2, max_length=500)
 
 
 class BookingCancelRequest(BaseModel):
@@ -103,6 +119,16 @@ class StayResponse(BaseModel):
     notes: str | None
 
 
+class ReservationHistoryEntry(BaseModel):
+    id: uuid.UUID
+    action: str
+    actor_id: uuid.UUID | None
+    old_values: dict[str, Any] | None
+    new_values: dict[str, Any] | None
+    correlation_id: str | None
+    occurred_at: datetime
+
+
 class BookingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -115,10 +141,15 @@ class BookingResponse(BaseModel):
     check_out_date: date
     guest_count: int
     agreed_nightly_rate: Decimal
+    currency_code: str
     expected_amount: Decimal
+    external_reference: str | None
     notes: str | None
+    confirmed_at: datetime | None
+    confirmed_by_id: uuid.UUID | None
     cancelled_reason: str | None
     cancelled_at: datetime | None
+    cancelled_by_id: uuid.UUID | None
     created_by_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

@@ -1,11 +1,13 @@
-"""Atomic booking, allocation, and stay lifecycle service operations."""
+"""Atomic reservation, allocation, amendment, idempotency, and stay operations."""
 
 import secrets
 import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, func, select
+from fastapi import status
+from sqlalchemy import and_, delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from stayeasy.core.config import Settings
@@ -22,6 +24,7 @@ from stayeasy.core.money import quantize_money
 from stayeasy.core.time import nights_between, utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
+from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.audit.service import record_audit
 from stayeasy.modules.bookings.models import Booking, BookingOccupant, RoomAllocation, Stay
 from stayeasy.modules.bookings.rules import (
@@ -31,21 +34,61 @@ from stayeasy.modules.bookings.rules import (
 from stayeasy.modules.bookings.schemas import (
     BookingCancelRequest,
     BookingCreate,
+    BookingResponse,
     CheckInRequest,
     CheckOutRequest,
+    ReservationAmendRequest,
+    ReservationHistoryEntry,
     RoomChangeRequest,
     StayExtendRequest,
 )
 from stayeasy.modules.guests.models import Guest
 from stayeasy.modules.guests.rules import OccupantParticipant, validate_booking_occupants
-from stayeasy.modules.hotel.models import Room
+from stayeasy.modules.hotel.models import Hotel, Room
 from stayeasy.modules.payments.balance import LedgerEntrySummary, calculate_balance
-from stayeasy.modules.payments.models import Payment
+from stayeasy.modules.payments.idempotency import compute_request_hash, verify_idempotency_match
+from stayeasy.modules.payments.models import IdempotencyRecord, Payment
+
+_RESERVATION_IDEM_SCOPE = "reservation:create"
 
 
 def _generate_booking_reference(check_in_date: date) -> str:
-    suffix = secrets.token_hex(3).upper()
+    # 32-bit random hex suffix backed by PostgreSQL UNIQUE constraint (no MAX()+1 races).
+    suffix = secrets.token_hex(4).upper()
     return f"SE-{check_in_date.strftime('%Y%m%d')}-{suffix}"
+
+
+def _clean_idempotency_key(raw_key: str | None) -> str | None:
+    if raw_key is None:
+        return None
+    cleaned = raw_key.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 128:
+        raise BadRequestError("Idempotency-Key must be at most 128 characters.")
+    return cleaned
+
+
+def _lookup_idempotency(
+    db: Session,
+    *,
+    key: str,
+    request_hash: str,
+) -> IdempotencyRecord | None:
+    existing = db.scalar(
+        select(IdempotencyRecord).where(
+            IdempotencyRecord.scope == _RESERVATION_IDEM_SCOPE,
+            IdempotencyRecord.key == key,
+        )
+    )
+    if existing is None:
+        return None
+    verify_idempotency_match(
+        stored_hash=existing.request_hash,
+        incoming_hash=request_hash,
+        key=key,
+    )
+    return existing
 
 
 def _load_booking(db: Session, booking_id: uuid.UUID) -> Booking:
@@ -57,10 +100,11 @@ def _load_booking(db: Session, booking_id: uuid.UUID) -> Booking:
             selectinload(Booking.stay),
         )
         .where(Booking.id == booking_id)
+        .execution_options(populate_existing=True)
     )
     booking = db.scalar(stmt)
     if booking is None:
-        raise NotFoundError("Booking not found.")
+        raise NotFoundError("Reservation not found.")
     return booking
 
 
@@ -84,7 +128,7 @@ def _check_room_conflict(
     end_date: date,
     exclude_allocation_id: uuid.UUID | None = None,
 ) -> None:
-    """Application-level overlap guard complementing PostgreSQL exclusion constraint."""
+    """Application-level overlap guard complementing PostgreSQL GiST exclusion constraint."""
     stmt = select(RoomAllocation.id).where(
         RoomAllocation.room_id == room_id,
         RoomAllocation.status.in_(ACTIVE_ALLOCATION_STATUSES),
@@ -125,10 +169,58 @@ def _resolve_nightly_rate(
         return quantize_money(room.effective_base_rate)
     if not actor.has_permission(Permission.BOOKINGS_OVERRIDE_RATE):
         raise ForbiddenError(
-            "Permission 'bookings:override_rate' is required to override room rates.",
+            "Permission 'bookings.override_rate' is required to override room rates.",
             code="rate_override_forbidden",
         )
     return quantize_money(override_rate)
+
+
+def create_reservation_idempotent(
+    db: Session,
+    *,
+    payload: BookingCreate,
+    actor: AuthenticatedActor,
+    settings: Settings,
+    idempotency_key: str | None = None,
+) -> tuple[BookingResponse, bool]:
+    """Atomically create an advance/direct/phone/walk-in reservation with idempotency.
+
+    Handles concurrent duplicate ``Idempotency-Key`` submissions safely via the
+    PostgreSQL unique constraint ``uq_idempotency_scope_key``.
+    """
+    key = _clean_idempotency_key(idempotency_key)
+    req_hash = compute_request_hash(payload.model_dump(mode="json"))
+
+    if key is not None:
+        replay = _lookup_idempotency(db, key=key, request_hash=req_hash)
+        if replay is not None:
+            return BookingResponse.model_validate(replay.response_body), True
+
+    try:
+        booking = _create_booking_tx(
+            db,
+            payload=payload,
+            actor=actor,
+            settings=settings,
+            idempotency_key=key,
+            request_hash=req_hash,
+        )
+    except ConflictError as exc:
+        db.rollback()
+        if key is not None and exc.code == "room_allocation_conflict":
+            replay = _lookup_idempotency(db, key=key, request_hash=req_hash)
+            if replay is not None:
+                return BookingResponse.model_validate(replay.response_body), True
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+        if key is not None and sqlstate == "23505":
+            replay = _lookup_idempotency(db, key=key, request_hash=req_hash)
+            if replay is not None:
+                return BookingResponse.model_validate(replay.response_body), True
+        raise
+    return BookingResponse.model_validate(booking), False
 
 
 def create_booking(
@@ -138,14 +230,41 @@ def create_booking(
     actor: AuthenticatedActor,
     settings: Settings,
 ) -> Booking:
-    """Atomically create a reservation or walk-in with initial room allocation."""
+    """Backward-compatible wrapper returning ORM Booking instance."""
+    return _create_booking_tx(
+        db,
+        payload=payload,
+        actor=actor,
+        settings=settings,
+        idempotency_key=None,
+        request_hash=None,
+    )
+
+
+def _create_booking_tx(
+    db: Session,
+    *,
+    payload: BookingCreate,
+    actor: AuthenticatedActor,
+    settings: Settings,
+    idempotency_key: str | None,
+    request_hash: str | None,
+) -> Booking:
     guest = db.get(Guest, payload.primary_guest_id)
     if guest is None:
         raise NotFoundError("Primary guest not found.")
+    if guest.is_archived:
+        raise ConflictError(
+            "Cannot create a reservation for an archived guest profile.",
+            code="guest_archived",
+        )
 
     room = _load_room_for_update(db, payload.room_id)
     if not room.is_active:
         raise ConflictError("Cannot book an inactive room.", code="room_inactive")
+    hotel = db.get(Hotel, room.hotel_id)
+    currency_code = hotel.currency_code if hotel is not None else settings.default_currency
+
     validate_booking_occupants(
         primary_guest_id=guest.id,
         guest_count=payload.guest_count,
@@ -186,11 +305,8 @@ def create_booking(
     if payload.auto_check_in:
         initial_status = BookingStatus.CHECKED_IN
         alloc_status = AllocationStatus.OCCUPIED
-    elif payload.source == BookingSource.WALK_IN:
-        initial_status = BookingStatus.CONFIRMED
-        alloc_status = AllocationStatus.RESERVED
     else:
-        initial_status = BookingStatus.PENDING
+        initial_status = BookingStatus.CONFIRMED
         alloc_status = AllocationStatus.RESERVED
 
     booking = Booking(
@@ -203,8 +319,14 @@ def create_booking(
         check_out_date=payload.check_out_date,
         guest_count=payload.guest_count,
         agreed_nightly_rate=nightly_rate,
+        currency_code=currency_code,
         expected_amount=expected_amount,
+        external_reference=payload.external_reference.strip()
+        if payload.external_reference
+        else None,
         notes=payload.notes,
+        confirmed_at=now if initial_status == BookingStatus.CONFIRMED else None,
+        confirmed_by_id=actor.user_id if initial_status == BookingStatus.CONFIRMED else None,
         created_by_id=actor.user_id,
     )
     db.add(booking)
@@ -256,7 +378,7 @@ def create_booking(
     record_audit(
         db,
         actor_id=actor.user_id,
-        action="booking.created",
+        action="reservation.created",
         target_type="booking",
         target_id=booking.id,
         new_values={
@@ -267,13 +389,204 @@ def create_booking(
             "check_in_date": booking.check_in_date,
             "check_out_date": booking.check_out_date,
             "agreed_nightly_rate": booking.agreed_nightly_rate,
+            "currency_code": booking.currency_code,
             "expected_amount": booking.expected_amount,
             "auto_check_in": payload.auto_check_in,
             "multi_room_enabled": settings.allow_multi_room_bookings,
         },
     )
+
+    loaded = _load_booking(db, booking.id)
+    if idempotency_key is not None and request_hash is not None:
+        resp_body = BookingResponse.model_validate(loaded).model_dump(mode="json")
+        db.add(
+            IdempotencyRecord(
+                scope=_RESERVATION_IDEM_SCOPE,
+                key=idempotency_key,
+                request_hash=request_hash,
+                response_status=status.HTTP_201_CREATED,
+                response_body=resp_body,
+                created_by_id=actor.user_id,
+                created_at=now,
+            )
+        )
+        db.flush()
+
     db.commit()
     return _load_booking(db, booking.id)
+
+
+def amend_reservation(
+    db: Session,
+    *,
+    booking_id: uuid.UUID,
+    payload: ReservationAmendRequest,
+    actor: AuthenticatedActor,
+) -> Booking:
+    """Atomically amend a pre-check-in reservation preserving allocation history."""
+    booking = _load_booking(db, booking_id)
+    if booking.status not in (BookingStatus.PENDING, BookingStatus.CONFIRMED):
+        raise ConflictError(
+            f"Only pre-check-in reservations can be amended (current status: "
+            f"'{booking.status.value}').",
+            code="invalid_booking_status",
+        )
+    alloc = _active_allocation(booking)
+    if alloc is None:
+        raise ConflictError("No active room allocation found to amend.")
+
+    new_check_in = payload.check_in_date or booking.check_in_date
+    new_check_out = payload.check_out_date or booking.check_out_date
+    if new_check_out <= new_check_in:
+        raise BadRequestError(
+            "check_out_date must be strictly after check_in_date.",
+            code="invalid_date_interval",
+        )
+
+    target_room_id = payload.room_id or alloc.room_id
+    # Lock rooms in deterministic UUID order to prevent deadlocks during concurrent swaps.
+    for rid in sorted({alloc.room_id, target_room_id}):
+        _load_room_for_update(db, rid)
+    target_room = _load_room_for_update(db, target_room_id)
+    if not target_room.is_active:
+        raise ConflictError("Target room is inactive.", code="room_inactive")
+
+    new_guest_count = (
+        payload.guest_count if payload.guest_count is not None else booking.guest_count
+    )
+    occ_inputs = (
+        [
+            OccupantParticipant(
+                guest_id=o.guest_id,
+                full_name=o.full_name,
+                is_primary=o.is_primary,
+            )
+            for o in payload.occupants
+        ]
+        if payload.occupants is not None
+        else ()
+    )
+    validate_booking_occupants(
+        primary_guest_id=booking.primary_guest_id,
+        guest_count=new_guest_count,
+        room_capacity=target_room.effective_capacity,
+        occupants=occ_inputs,
+    )
+
+    if payload.nightly_rate_override is not None:
+        new_rate = _resolve_nightly_rate(
+            room=target_room,
+            override_rate=payload.nightly_rate_override,
+            actor=actor,
+        )
+    else:
+        new_rate = quantize_money(booking.agreed_nightly_rate)
+
+    _check_room_conflict(
+        db,
+        room_id=target_room.id,
+        start_date=new_check_in,
+        end_date=new_check_out,
+        exclude_allocation_id=alloc.id,
+    )
+
+    old_values = {
+        "room_id": alloc.room_id,
+        "check_in_date": booking.check_in_date,
+        "check_out_date": booking.check_out_date,
+        "guest_count": booking.guest_count,
+        "agreed_nightly_rate": booking.agreed_nightly_rate,
+        "expected_amount": booking.expected_amount,
+    }
+
+    now = utc_now()
+    if target_room.id != alloc.room_id:
+        alloc.status = AllocationStatus.RELEASED
+        alloc.released_at = now
+        alloc.release_reason = f"amended: {payload.reason.strip()}"[:200]
+        db.flush()
+        db.add(
+            RoomAllocation(
+                booking_id=booking.id,
+                room_id=target_room.id,
+                start_date=new_check_in,
+                end_date=new_check_out,
+                agreed_nightly_rate=new_rate,
+                status=AllocationStatus.RESERVED,
+                created_by_id=actor.user_id,
+            )
+        )
+    else:
+        alloc.start_date = new_check_in
+        alloc.end_date = new_check_out
+        alloc.agreed_nightly_rate = new_rate
+
+    booking.check_in_date = new_check_in
+    booking.check_out_date = new_check_out
+    booking.guest_count = new_guest_count
+    booking.agreed_nightly_rate = new_rate
+    booking.expected_amount = compute_expected_stay_amount(
+        nightly_rate=new_rate,
+        check_in_date=new_check_in,
+        check_out_date=new_check_out,
+    )
+    if "notes" in payload.model_fields_set:
+        booking.notes = payload.notes
+    if payload.occupants is not None:
+        db.execute(delete(BookingOccupant).where(BookingOccupant.booking_id == booking.id))
+        for occ in payload.occupants:
+            db.add(
+                BookingOccupant(
+                    booking_id=booking.id,
+                    guest_id=occ.guest_id,
+                    full_name=occ.full_name.strip(),
+                    is_primary=occ.is_primary,
+                )
+            )
+
+    db.flush()
+    record_audit(
+        db,
+        actor_id=actor.user_id,
+        action="reservation.amended",
+        target_type="booking",
+        target_id=booking.id,
+        old_values=old_values,
+        new_values={
+            "room_id": target_room.id,
+            "check_in_date": booking.check_in_date,
+            "check_out_date": booking.check_out_date,
+            "guest_count": booking.guest_count,
+            "agreed_nightly_rate": booking.agreed_nightly_rate,
+            "expected_amount": booking.expected_amount,
+            "reason": payload.reason.strip(),
+        },
+    )
+    db.commit()
+    return _load_booking(db, booking.id)
+
+
+def get_reservation_history(db: Session, *, booking_id: uuid.UUID) -> list[ReservationHistoryEntry]:
+    _load_booking(db, booking_id)
+    rows = list(
+        db.scalars(
+            select(AuditLog)
+            .where(AuditLog.target_type == "booking", AuditLog.target_id == str(booking_id))
+            .order_by(AuditLog.occurred_at.desc())
+        ).all()
+    )
+    return [
+        ReservationHistoryEntry(
+            id=row.id,
+            action=row.action,
+            actor_id=row.actor_id,
+            old_values=row.old_values,
+            new_values=row.new_values,
+            correlation_id=row.correlation_id,
+            occurred_at=row.occurred_at,
+        )
+        for row in rows
+    ]
 
 
 def get_booking(db: Session, booking_id: uuid.UUID) -> Booking:
@@ -284,6 +597,7 @@ def list_bookings(
     db: Session,
     *,
     status_filter: BookingStatus | None = None,
+    source_filter: BookingSource | None = None,
     guest_id: uuid.UUID | None = None,
     reference: str | None = None,
     from_date: date | None = None,
@@ -300,6 +614,8 @@ def list_bookings(
     conditions = []
     if status_filter is not None:
         conditions.append(Booking.status == status_filter)
+    if source_filter is not None:
+        conditions.append(Booking.source == source_filter)
     if guest_id is not None:
         conditions.append(Booking.primary_guest_id == guest_id)
     if reference and reference.strip():
@@ -322,17 +638,20 @@ def list_bookings(
 def confirm_booking(db: Session, *, booking_id: uuid.UUID, actor: AuthenticatedActor) -> Booking:
     booking = _load_booking(db, booking_id)
     ensure_booking_transition(booking.status, BookingStatus.CONFIRMED)
+    now = utc_now()
     old_status = booking.status
     booking.status = BookingStatus.CONFIRMED
+    booking.confirmed_at = now
+    booking.confirmed_by_id = actor.user_id
     db.flush()
     record_audit(
         db,
         actor_id=actor.user_id,
-        action="booking.confirmed",
+        action="reservation.confirmed",
         target_type="booking",
         target_id=booking.id,
         old_values={"status": old_status},
-        new_values={"status": booking.status},
+        new_values={"status": booking.status, "confirmed_at": now},
     )
     db.commit()
     return _load_booking(db, booking.id)
@@ -352,20 +671,27 @@ def cancel_booking(
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_reason = payload.reason.strip()
     booking.cancelled_at = now
+    booking.cancelled_by_id = actor.user_id
+    released_alloc_ids: list[str] = []
     for alloc in booking.allocations:
         if alloc.status in ACTIVE_ALLOCATION_STATUSES:
             alloc.status = AllocationStatus.CANCELLED
             alloc.released_at = now
-            alloc.release_reason = "booking_cancelled"
+            alloc.release_reason = "reservation_cancelled"
+            released_alloc_ids.append(str(alloc.id))
     db.flush()
     record_audit(
         db,
         actor_id=actor.user_id,
-        action="booking.cancelled",
+        action="reservation.cancelled",
         target_type="booking",
         target_id=booking.id,
         old_values={"status": old_status},
-        new_values={"status": booking.status, "cancelled_reason": booking.cancelled_reason},
+        new_values={
+            "status": booking.status,
+            "cancelled_reason": booking.cancelled_reason,
+            "released_allocations": released_alloc_ids,
+        },
     )
     db.commit()
     return _load_booking(db, booking.id)
@@ -442,7 +768,7 @@ def check_out_booking(
             )
         if not actor.has_permission(Permission.STAYS_FORCE_CHECK_OUT):
             raise ForbiddenError(
-                "Permission 'stays:force_check_out' is required to override balance check.",
+                "Permission 'stays.force_check_out' is required to override balance check.",
                 code="force_checkout_forbidden",
             )
 
@@ -524,7 +850,7 @@ def extend_stay(
         Permission.BOOKINGS_OVERRIDE_RATE
     ):
         raise ForbiddenError(
-            "Permission 'bookings:override_rate' is required to override extension rate.",
+            "Permission 'bookings.override_rate' is required to override extension rate.",
             code="rate_override_forbidden",
         )
 
@@ -617,7 +943,6 @@ def change_room(
         actor=actor,
     )
     if payload.nightly_rate_override is None:
-        # Preserve original agreed rate unless explicitly overridden with permission.
         new_rate = quantize_money(alloc.agreed_nightly_rate)
 
     now = utc_now()

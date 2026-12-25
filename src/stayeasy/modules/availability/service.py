@@ -1,6 +1,7 @@
 """Service logic keeping operational state distinct from reservation availability."""
 
 import uuid
+from collections import defaultdict
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
@@ -11,17 +12,20 @@ from stayeasy.core.constants import (
     ACTIVE_ALLOCATION_STATUSES,
     AllocationStatus,
     BookingStatus,
+    ClimateType,
     OperationalState,
 )
 from stayeasy.core.exceptions import BadRequestError
 from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.modules.availability.schemas import (
     AvailabilityResponse,
+    AvailabilitySummaryResponse,
+    AvailabilityTypeSummary,
     AvailableRoomItem,
     DashboardSummaryResponse,
 )
 from stayeasy.modules.bookings.models import Booking, RoomAllocation
-from stayeasy.modules.hotel.models import Room
+from stayeasy.modules.hotel.models import Room, RoomType
 
 
 def check_availability(
@@ -31,6 +35,7 @@ def check_availability(
     check_out_date: date,
     floor_id: uuid.UUID | None = None,
     room_type_id: uuid.UUID | None = None,
+    climate_type: ClimateType | None = None,
     min_capacity: int | None = None,
     only_ready: bool = False,
 ) -> AvailabilityResponse:
@@ -40,13 +45,16 @@ def check_availability(
 
     room_stmt = (
         select(Room)
+        .join(RoomType, Room.room_type_id == RoomType.id)
         .options(selectinload(Room.floor), selectinload(Room.room_type))
-        .where(Room.is_active.is_(True))
+        .where(Room.is_active.is_(True), RoomType.is_active.is_(True))
     )
     if floor_id is not None:
         room_stmt = room_stmt.where(Room.floor_id == floor_id)
     if room_type_id is not None:
         room_stmt = room_stmt.where(Room.room_type_id == room_type_id)
+    if climate_type is not None:
+        room_stmt = room_stmt.where(RoomType.climate_type == climate_type)
     rooms = list(db.scalars(room_stmt.order_by(Room.room_number.asc())).all())
 
     if min_capacity is not None:
@@ -79,6 +87,7 @@ def check_availability(
                 room_type_id=room.room_type_id,
                 room_type_code=room.room_type.code,
                 room_type_name=room.room_type.name,
+                climate_type=room.climate_type,
                 effective_capacity=room.effective_capacity,
                 effective_base_rate=room.effective_base_rate,
                 operational_state=room.operational_state,
@@ -92,6 +101,52 @@ def check_availability(
         total_active_rooms=len(rooms),
         available_count=available_count,
         rooms=items,
+    )
+
+
+def get_availability_summary(
+    db: Session,
+    *,
+    check_in_date: date,
+    check_out_date: date,
+) -> AvailabilitySummaryResponse:
+    """Summarize date-window availability counts grouped by room type."""
+    avail = check_availability(db, check_in_date=check_in_date, check_out_date=check_out_date)
+    by_type: dict[str, tuple[str, ClimateType, int, int]] = defaultdict(
+        lambda: ("", ClimateType.NON_AC, 0, 0)
+    )
+    ready_available = 0
+    for room in avail.rooms:
+        _, _, tot, free = by_type[room.room_type_code]
+        by_type[room.room_type_code] = (
+            room.room_type_name,
+            room.climate_type,
+            tot + 1,
+            free + (1 if room.is_date_available else 0),
+        )
+        if room.is_date_available and room.operational_state == OperationalState.READY:
+            ready_available += 1
+
+    type_items = [
+        AvailabilityTypeSummary(
+            room_type_code=code,
+            room_type_name=name,
+            climate_type=climate,
+            total_active=tot,
+            available=free,
+            blocked=tot - free,
+        )
+        for code, (name, climate, tot, free) in sorted(by_type.items())
+    ]
+
+    return AvailabilitySummaryResponse(
+        check_in_date=check_in_date,
+        check_out_date=check_out_date,
+        total_active_rooms=avail.total_active_rooms,
+        available_rooms=avail.available_count,
+        blocked_rooms=avail.total_active_rooms - avail.available_count,
+        ready_available_rooms=ready_available,
+        by_room_type=type_items,
     )
 
 

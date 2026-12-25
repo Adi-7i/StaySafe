@@ -7,6 +7,7 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 - Authentication, RBAC & Staff guide: [docs/authentication.md](docs/authentication.md)
 - Property & Room Management guide: [docs/property_and_rooms.md](docs/property_and_rooms.md)
 - Guest Management guide: [docs/guests.md](docs/guests.md)
+- Reservation & Availability Engine guide: [docs/reservations.md](docs/reservations.md)
 
 ## Technology Stack
 
@@ -65,10 +66,13 @@ uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'sta
 - SQLAlchemy runs with `hide_parameters=True`, `pool_pre_ping=True`, `pool_recycle=1800`, `connect_timeout=5`, and `statement_timeout=3000ms`.
 - All DB passwords/URLs are stored as `SecretStr` and proactively redacted from logs and error envelopes.
 
-## Current Status & Blockers
+## Current Status & Remaining Production Decisions
 
-- **Implemented & unit/HTTP verified:** Phase 01 domain foundation, Phase 02 core architecture, and Phase 03 database engineering code (config validation, pooling, `unit_of_work`, idempotent bootstrap script, test DB identity guard, single-property `hotel_id` FKs, sanitized DB error mapping, Alembic migration `0001`, PostgreSQL integration test suite).
-- **Blocked (requires local `.env` configuration):** Creating `stayeasy` and `stayeasy_test` on the user's VPS, configuring least-privilege roles, applying Alembic migrations live, and executing `pytest -m postgres`.
-- **Deferred:** Git initialization and pre-commit hook installation.
-- **Out of scope:** Billing, GST invoices, extra services, frontend/desktop apps, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, production deployment.
+- **Implemented & live-verified against remote PostgreSQL 19.0 (`"StaySafe"`):**
+  - Phase 01 (Environment & toolchain), Phase 02 (Core architecture), Phase 03 (Database engineering, migration chain through `0005_phase07_reservations (head)`), Phase 04 (Auth, Argon2id, sessions, RBAC, staff management), Phase 05 (Property & room inventory), Phase 06 (Guest profiles, masked ID references, duplicate detection), and Phase 07 (Reservation & Availability Engine with `btree_gist` exclusion constraint `ex_room_allocations_no_active_overlap`, atomic amendments, `Idempotency-Key` replay/conflict handling, and concurrent race verification).
+- **Environment caveats (single-DB development setup):**
+  - Per user instruction, development and live verification share one remote database (`"StaySafe"`) under `appuser` (no separate `stayeasy_test` DB, no separate `stayeasy_migrator`/`stayeasy_runtime` roles because `appuser` lacks `CREATEROLE`), and PostgreSQL TLS is currently disabled on the VPS.
+  - `tests/test_postgres_integration.py` skips cleanly when `STAYEASY_TEST_DATABASE_URL` is unset.
+  - Before production: enable PostgreSQL TLS, split migrator/runtime DB roles, configure a dedicated test database, rotate credentials, and co-locate the API with PostgreSQL.
+- **Deferred / out of scope:** Git initialization and pre-commit hooks, Phase 08 full stay-lifecycle expansion, GST/billing/invoicing, ID file uploads/OCR, frontend/desktop apps, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, and production deployment.
 # StaySafe
