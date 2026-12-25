@@ -1,0 +1,37 @@
+"""Central import of all ORM models so Base.metadata is fully populated for Alembic."""
+
+from stayeasy.core.database import Base
+from stayeasy.modules.accounts.models import (
+    StaffPermissionOverride,
+    StaffSession,
+    StaffUser,
+)
+from stayeasy.modules.audit.models import AuditLog
+from stayeasy.modules.bookings.models import (
+    Booking,
+    BookingOccupant,
+    RoomAllocation,
+    Stay,
+)
+from stayeasy.modules.guests.models import Guest
+from stayeasy.modules.hotel.models import Floor, Hotel, Room, RoomType
+from stayeasy.modules.payments.models import IdempotencyRecord, Payment
+
+__all__ = [
+    "AuditLog",
+    "Base",
+    "Booking",
+    "BookingOccupant",
+    "Floor",
+    "Guest",
+    "Hotel",
+    "IdempotencyRecord",
+    "Payment",
+    "Room",
+    "RoomAllocation",
+    "RoomType",
+    "StaffPermissionOverride",
+    "StaffSession",
+    "StaffUser",
+    "Stay",
+]

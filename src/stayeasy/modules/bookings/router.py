@@ -1,0 +1,248 @@
+"""HTTP routes for reservations, walk-ins, check-in/out, extensions, and room changes."""
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, status
+
+from stayeasy.api.deps import DbSession, require_permissions
+from stayeasy.core.config import Settings, get_settings
+from stayeasy.core.constants import BookingStatus
+from stayeasy.core.pagination import PageResponse
+from stayeasy.core.time import to_hotel_date, utc_now
+from stayeasy.modules.accounts.permissions import Permission
+from stayeasy.modules.accounts.schemas import AuthenticatedActor
+from stayeasy.modules.bookings.schemas import (
+    BookingCancelRequest,
+    BookingCreate,
+    BookingResponse,
+    CheckInRequest,
+    CheckOutRequest,
+    RoomChangeRequest,
+    StayExtendRequest,
+)
+from stayeasy.modules.bookings.service import (
+    cancel_booking,
+    change_room,
+    check_in_booking,
+    check_out_booking,
+    confirm_booking,
+    create_booking,
+    extend_stay,
+    get_booking,
+    list_arrivals,
+    list_bookings,
+    list_departures,
+)
+
+router = APIRouter(tags=["Bookings & Stays"])
+
+
+@router.get("/bookings", response_model=PageResponse[BookingResponse], summary="List bookings")
+def read_bookings(
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    status_filter: BookingStatus | None = Query(default=None, alias="status"),
+    guest_id: uuid.UUID | None = Query(default=None),
+    reference: str | None = Query(default=None, max_length=32),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> PageResponse[BookingResponse]:
+    items, total = list_bookings(
+        db,
+        status_filter=status_filter,
+        guest_id=guest_id,
+        reference=reference,
+        from_date=from_date,
+        to_date=to_date,
+        limit=limit,
+        offset=offset,
+    )
+    return PageResponse(
+        items=[BookingResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/bookings",
+    response_model=BookingResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create reservation or walk-in booking",
+)
+def add_booking(
+    payload: BookingCreate,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_CREATE))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        create_booking(db, payload=payload, actor=actor, settings=settings)
+    )
+
+
+@router.get(
+    "/bookings/{booking_id}",
+    response_model=BookingResponse,
+    summary="Get booking details with allocations and stay",
+)
+def read_booking(
+    booking_id: uuid.UUID,
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(get_booking(db, booking_id))
+
+
+@router.post(
+    "/bookings/{booking_id}/confirm",
+    response_model=BookingResponse,
+    summary="Confirm pending reservation",
+)
+def confirm_booking_route(
+    booking_id: uuid.UUID,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_MANAGE))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(confirm_booking(db, booking_id=booking_id, actor=actor))
+
+
+@router.post(
+    "/bookings/{booking_id}/cancel",
+    response_model=BookingResponse,
+    summary="Cancel reservation preserving history",
+)
+def cancel_booking_route(
+    booking_id: uuid.UUID,
+    payload: BookingCancelRequest,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_CANCEL))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        cancel_booking(db, booking_id=booking_id, payload=payload, actor=actor)
+    )
+
+
+@router.post(
+    "/bookings/{booking_id}/check-in",
+    response_model=BookingResponse,
+    summary="Check in guest",
+)
+def check_in_route(
+    booking_id: uuid.UUID,
+    payload: CheckInRequest,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAYS_CHECK_IN))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        check_in_booking(db, booking_id=booking_id, payload=payload, actor=actor)
+    )
+
+
+@router.post(
+    "/bookings/{booking_id}/check-out",
+    response_model=BookingResponse,
+    summary="Check out guest and move room to cleaning",
+)
+def check_out_route(
+    booking_id: uuid.UUID,
+    payload: CheckOutRequest,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAYS_CHECK_OUT))],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        check_out_booking(
+            db, booking_id=booking_id, payload=payload, actor=actor, settings=settings
+        )
+    )
+
+
+@router.post(
+    "/bookings/{booking_id}/extend",
+    response_model=BookingResponse,
+    summary="Extend stay with availability check",
+)
+def extend_stay_route(
+    booking_id: uuid.UUID,
+    payload: StayExtendRequest,
+    db: DbSession,
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAYS_EXTEND))],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        extend_stay(db, booking_id=booking_id, payload=payload, actor=actor)
+    )
+
+
+@router.post(
+    "/bookings/{booking_id}/change-room",
+    response_model=BookingResponse,
+    summary="Change room atomically preserving allocation history",
+)
+def change_room_route(
+    booking_id: uuid.UUID,
+    payload: RoomChangeRequest,
+    db: DbSession,
+    actor: Annotated[
+        AuthenticatedActor, Depends(require_permissions(Permission.STAYS_ROOM_CHANGE))
+    ],
+) -> BookingResponse:
+    return BookingResponse.model_validate(
+        change_room(db, booking_id=booking_id, payload=payload, actor=actor)
+    )
+
+
+@router.get(
+    "/stays/arrivals",
+    response_model=list[BookingResponse],
+    summary="List planned arrivals for a date",
+)
+def read_arrivals(
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    settings: Annotated[Settings, Depends(get_settings)],
+    target_date: date | None = Query(default=None, alias="date"),
+) -> list[BookingResponse]:
+    day = target_date or to_hotel_date(utc_now(), settings.hotel_timezone)
+    return [BookingResponse.model_validate(b) for b in list_arrivals(db, target_date=day)]
+
+
+@router.get(
+    "/stays/departures",
+    response_model=list[BookingResponse],
+    summary="List active departures for a date",
+)
+def read_departures(
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    settings: Annotated[Settings, Depends(get_settings)],
+    target_date: date | None = Query(default=None, alias="date"),
+) -> list[BookingResponse]:
+    day = target_date or to_hotel_date(utc_now(), settings.hotel_timezone)
+    return [BookingResponse.model_validate(b) for b in list_departures(db, target_date=day)]
+
+
+@router.get(
+    "/guests/{guest_id}/bookings",
+    response_model=PageResponse[BookingResponse],
+    summary="Get booking history for a guest",
+)
+def read_guest_bookings(
+    guest_id: uuid.UUID,
+    db: DbSession,
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> PageResponse[BookingResponse]:
+    items, total = list_bookings(db, guest_id=guest_id, limit=limit, offset=offset)
+    return PageResponse(
+        items=[BookingResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

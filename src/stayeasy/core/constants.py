@@ -1,0 +1,94 @@
+"""Domain enumerations shared across StayEasy Phase 01 modules."""
+
+from enum import StrEnum
+
+
+class StaffRole(StrEnum):
+    """Built-in staff roles (detailed permission matrix pending confirmation)."""
+
+    RECEPTIONIST = "receptionist"
+    MANAGER = "manager"
+    ADMIN = "admin"
+
+
+class OperationalState(StrEnum):
+    """Room operational state, kept strictly distinct from booking availability."""
+
+    READY = "ready"
+    CLEANING = "cleaning"
+    MAINTENANCE = "maintenance"
+
+
+class GuestIdType(StrEnum):
+    """Supported guest identification document types."""
+
+    PASSPORT = "passport"
+    NATIONAL_ID = "national_id"
+    DRIVING_LICENSE = "driving_license"
+    VOTER_ID = "voter_id"
+    OTHER = "other"
+
+
+class BookingSource(StrEnum):
+    """How a booking originated."""
+
+    ADVANCE = "advance"
+    WALK_IN = "walk_in"
+
+
+class BookingStatus(StrEnum):
+    """Lifecycle states of a reservation/booking record."""
+
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    CHECKED_IN = "checked_in"
+    CHECKED_OUT = "checked_out"
+    CANCELLED = "cancelled"
+    NO_SHOW = "no_show"
+
+
+class AllocationStatus(StrEnum):
+    """Lifecycle states of a room allocation bound to a date interval."""
+
+    RESERVED = "reserved"
+    OCCUPIED = "occupied"
+    RELEASED = "released"
+    CANCELLED = "cancelled"
+
+
+class StayStatus(StrEnum):
+    """Lifecycle states of an actual physical guest stay."""
+
+    ACTIVE = "active"
+    COMPLETED = "completed"
+
+
+class PaymentType(StrEnum):
+    """Ledger entry direction/kind for payments."""
+
+    PAYMENT = "payment"
+    REFUND = "refund"
+    REVERSAL = "reversal"
+
+
+class PaymentMethod(StrEnum):
+    """Recorded payment methods (no external payment gateway in Phase 01)."""
+
+    CASH = "cash"
+    UPI = "upi"
+    CARD = "card"
+
+
+class PaymentStatus(StrEnum):
+    """Payment record status (ledger entries are immutable)."""
+
+    RECORDED = "recorded"
+
+
+ACTIVE_ALLOCATION_STATUSES: frozenset[AllocationStatus] = frozenset(
+    {AllocationStatus.RESERVED, AllocationStatus.OCCUPIED}
+)
+
+ACTIVE_BOOKING_STATUSES: frozenset[BookingStatus] = frozenset(
+    {BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN}
+)

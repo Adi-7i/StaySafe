@@ -1,0 +1,255 @@
+"""Domain exception hierarchy and consistent FastAPI error handling."""
+
+import logging
+from typing import Any
+
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import (
+    IntegrityError,
+    InterfaceError,
+    OperationalError,
+    ProgrammingError,
+)
+from sqlalchemy.exc import (
+    TimeoutError as SQLAlchemyTimeoutError,
+)
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from stayeasy.core.logging import correlation_id_var
+
+logger = logging.getLogger(__name__)
+
+
+class StayEasyError(Exception):
+    """Base application error serialized into a consistent JSON envelope."""
+
+    status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR
+    code: str = "internal_error"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        status_code: int | None = None,
+        details: Any | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        if code is not None:
+            self.code = code
+        if status_code is not None:
+            self.status_code = status_code
+        self.details = details
+
+
+class BadRequestError(StayEasyError):
+    status_code = status.HTTP_400_BAD_REQUEST
+    code = "bad_request"
+
+
+class UnauthorizedError(StayEasyError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = "unauthorized"
+
+
+class ForbiddenError(StayEasyError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = "forbidden"
+
+
+class NotFoundError(StayEasyError):
+    status_code = status.HTTP_404_NOT_FOUND
+    code = "not_found"
+
+
+class ConflictError(StayEasyError):
+    status_code = status.HTTP_409_CONFLICT
+    code = "conflict"
+
+
+class IdempotencyConflictError(ConflictError):
+    code = "idempotency_key_reused"
+
+
+class DatabaseUnavailableError(StayEasyError):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "database_unavailable"
+
+
+def _error_response(
+    *,
+    status_code: int,
+    code: str,
+    message: str,
+    details: Any | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    body: dict[str, Any] = {
+        "error": {
+            "code": code,
+            "message": message,
+            "correlation_id": correlation_id_var.get(),
+        }
+    }
+    if details is not None:
+        body["error"]["details"] = details
+    return JSONResponse(status_code=status_code, content=body, headers=headers)
+
+
+def _extract_pg_sqlstate(exc: BaseException) -> str | None:
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None)
+    if isinstance(sqlstate, str):
+        return sqlstate
+    pgcode = getattr(orig, "pgcode", None)
+    if isinstance(pgcode, str):
+        return pgcode
+    return None
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    """Attach safe, uniform exception handlers to the FastAPI application."""
+
+    @app.exception_handler(StayEasyError)
+    async def handle_stayeasy_error(_request: Request, exc: StayEasyError) -> JSONResponse:
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        return _error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            details=exc.details,
+            headers=headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        safe_errors = [
+            {
+                "loc": list(err.get("loc", ())),
+                "msg": err.get("msg", "Invalid value"),
+                "type": err.get("type", "value_error"),
+            }
+            for err in exc.errors()
+        ]
+        return _error_response(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            code="validation_error",
+            message="Request validation failed.",
+            details=safe_errors,
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http_exception(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        return _error_response(
+            status_code=exc.status_code,
+            code=f"http_{exc.status_code}",
+            message=str(exc.detail) if exc.detail else "Request failed.",
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def handle_integrity_error(_request: Request, exc: IntegrityError) -> JSONResponse:
+        sqlstate = _extract_pg_sqlstate(exc)
+        logger.warning(
+            "database_integrity_violation",
+            extra={"event": "database_integrity_violation", "sqlstate": sqlstate},
+        )
+        if sqlstate == "23P01":
+            return _error_response(
+                status_code=status.HTTP_409_CONFLICT,
+                code="room_allocation_conflict",
+                message="The requested room is already allocated for overlapping dates.",
+            )
+        if sqlstate == "23505":
+            return _error_response(
+                status_code=status.HTTP_409_CONFLICT,
+                code="duplicate_record",
+                message="A record with the same unique identifier already exists.",
+            )
+        if sqlstate == "23503":
+            return _error_response(
+                status_code=status.HTTP_409_CONFLICT,
+                code="reference_conflict",
+                message="The operation references a missing or in-use record.",
+            )
+        if sqlstate == "23514":
+            return _error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="constraint_violation",
+                message="One or more values violate business integrity rules.",
+            )
+        if sqlstate == "23502":
+            return _error_response(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                code="missing_required_field",
+                message="A required value is missing.",
+            )
+        return _error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code="integrity_conflict",
+            message="The request conflicts with existing data constraints.",
+        )
+
+    @app.exception_handler(SQLAlchemyTimeoutError)
+    async def handle_pool_timeout(_request: Request, _exc: SQLAlchemyTimeoutError) -> JSONResponse:
+        logger.error(
+            "database_pool_exhausted",
+            extra={"event": "database_pool_exhausted"},
+        )
+        return _error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="database_pool_exhausted",
+            message="Database service is temporarily busy. Please retry shortly.",
+        )
+
+    @app.exception_handler(ProgrammingError)
+    async def handle_programming_error(_request: Request, exc: ProgrammingError) -> JSONResponse:
+        sqlstate = _extract_pg_sqlstate(exc)
+        logger.error(
+            "database_programming_error",
+            extra={"event": "database_programming_error", "sqlstate": sqlstate},
+        )
+        if sqlstate == "42501":
+            return _error_response(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                code="database_permission_error",
+                message="Database operation is not permitted for the current service role.",
+            )
+        return _error_response(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="internal_error",
+            message="An unexpected database error occurred.",
+        )
+
+    @app.exception_handler(InterfaceError)
+    @app.exception_handler(OperationalError)
+    async def handle_operational_error(_request: Request, exc: Exception) -> JSONResponse:
+        logger.error(
+            "database_operational_error",
+            extra={
+                "event": "database_operational_error",
+                "error_type": type(exc).__name__,
+                "sqlstate": _extract_pg_sqlstate(exc),
+            },
+        )
+        return _error_response(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            code="database_unavailable",
+            message="Database service is currently unavailable.",
+        )
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
+        logger.error(
+            "unhandled_exception",
+            extra={"event": "unhandled_exception", "error_type": type(exc).__name__},
+        )
+        return _error_response(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="internal_error",
+            message="An unexpected internal error occurred.",
+        )
