@@ -73,9 +73,19 @@ class Permission(StrEnum):
     PAYMENTS_ADJUST = "payments.adjust"
     PAYMENTS_RECONCILE = "payments.reconcile"
 
-    # Dashboard & Reports
+    # Dashboard, Search & Reports (implemented in Phase 10)
     DASHBOARD_READ = "dashboard.read"
+    DASHBOARD_FINANCIAL_READ = "dashboard.financial.read"
+    SEARCH_GUESTS = "search.guests"
+    SEARCH_RESERVATIONS = "search.reservations"
+    SEARCH_STAYS = "search.stays"
     REPORTS_READ = "reports.read"
+    REPORTS_OCCUPANCY_READ = "reports.occupancy.read"
+    REPORTS_ARRIVALS_READ = "reports.arrivals.read"
+    REPORTS_DEPARTURES_READ = "reports.departures.read"
+    REPORTS_RESERVATIONS_READ = "reports.reservations.read"
+    REPORTS_COLLECTIONS_READ = "reports.collections.read"
+    REPORTS_OUTSTANDING_READ = "reports.outstanding.read"
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +179,37 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
         True,
     ),
     PermissionMeta(Permission.DASHBOARD_READ, "View operational dashboard summary.", True),
-    PermissionMeta(Permission.REPORTS_READ, "View operational and financial reports.", False),
+    PermissionMeta(
+        Permission.DASHBOARD_FINANCIAL_READ,
+        "View financial summary metrics inside the dashboard.",
+        True,
+    ),
+    PermissionMeta(Permission.SEARCH_GUESTS, "Search guest profiles in global search.", True),
+    PermissionMeta(
+        Permission.SEARCH_RESERVATIONS,
+        "Search reservations in centralized/global search.",
+        True,
+    ),
+    PermissionMeta(Permission.SEARCH_STAYS, "Search active and historical stays.", True),
+    PermissionMeta(Permission.REPORTS_READ, "View operational and financial reports.", True),
+    PermissionMeta(Permission.REPORTS_OCCUPANCY_READ, "View occupancy reports.", True),
+    PermissionMeta(Permission.REPORTS_ARRIVALS_READ, "View daily check-in reports.", True),
+    PermissionMeta(Permission.REPORTS_DEPARTURES_READ, "View daily check-out reports.", True),
+    PermissionMeta(
+        Permission.REPORTS_RESERVATIONS_READ,
+        "View reservation summary reports.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.REPORTS_COLLECTIONS_READ,
+        "View daily collection financial reports.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.REPORTS_OUTSTANDING_READ,
+        "View outstanding balance financial reports.",
+        True,
+    ),
 )
 
 
@@ -197,6 +237,11 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.PAYMENTS_RECORD,
         Permission.PAYMENTS_HISTORY_READ,
         Permission.DASHBOARD_READ,
+        Permission.SEARCH_GUESTS,
+        Permission.SEARCH_RESERVATIONS,
+        Permission.SEARCH_STAYS,
+        Permission.REPORTS_ARRIVALS_READ,
+        Permission.REPORTS_DEPARTURES_READ,
     }
 )
 
@@ -219,7 +264,12 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.PAYMENTS_DISCOUNT_APPLY,
         Permission.PAYMENTS_ADJUST,
         Permission.PAYMENTS_RECONCILE,
+        Permission.DASHBOARD_FINANCIAL_READ,
         Permission.REPORTS_READ,
+        Permission.REPORTS_OCCUPANCY_READ,
+        Permission.REPORTS_RESERVATIONS_READ,
+        Permission.REPORTS_COLLECTIONS_READ,
+        Permission.REPORTS_OUTSTANDING_READ,
     }
 )
 
