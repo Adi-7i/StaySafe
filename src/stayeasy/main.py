@@ -8,8 +8,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from stayeasy import __version__
 import stayeasy.db_models  # noqa: F401
+from stayeasy import __version__
 from stayeasy.api.v1.router import api_v1_router
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.database import DatabaseManager, db_manager

@@ -34,6 +34,7 @@ class _PgError(Exception):
 def test_config_validates_psycopg_urls_and_hides_special_passwords() -> None:
     special_url = "postgresql+psycopg://stay_user:p%40ss%3Aw%23rd@vps.example.com:5432/stayeasy?sslmode=require"
     cfg = Settings(
+        _env_file=None,
         env="development",
         database_url=SecretStr(special_url),
         test_database_url=SecretStr(
@@ -72,6 +73,7 @@ def test_production_database_security_rules() -> None:
     # Bootstrap URL forbidden in production runtime
     with pytest.raises(ValidationError, match="database_bootstrap_url"):
         Settings(
+            _env_file=None,
             env="production",
             allowed_hosts="api.example.com",
             database_bootstrap_url=SecretStr("postgresql+psycopg://u:p@h:5432/postgres"),
@@ -80,6 +82,7 @@ def test_production_database_security_rules() -> None:
     # Non-TLS DB URL rejected in production
     with pytest.raises(ValidationError, match="enforce TLS"):
         Settings(
+            _env_file=None,
             env="production",
             allowed_hosts="api.example.com",
             database_url=SecretStr("postgresql+psycopg://u:p@h:5432/stayeasy"),
@@ -87,6 +90,7 @@ def test_production_database_security_rules() -> None:
 
     # TLS via db_sslmode satisfies production requirement
     ok = Settings(
+        _env_file=None,
         env="production",
         allowed_hosts="api.example.com",
         database_url=SecretStr("postgresql+psycopg://u:p@h:5432/stayeasy"),

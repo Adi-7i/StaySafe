@@ -105,6 +105,7 @@ def test_openapi_error_contract_and_production_docs_toggle(test_settings: Settin
         assert client.get("/docs").status_code == 200
 
     prod_settings = Settings(
+        _env_file=None,
         env="production",
         debug=False,
         db_echo=False,
