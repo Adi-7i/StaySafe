@@ -15,9 +15,14 @@ from stayeasy.modules.audit.models import AuditLog
 
 _SENSITIVE_KEY_FRAGMENTS = (
     "password",
+    "passwd",
     "secret",
     "token",
     "authorization",
+    "cookie",
+    "credential",
+    "database_url",
+    "dsn",
     "api_key",
     "apikey",
     "id_reference",

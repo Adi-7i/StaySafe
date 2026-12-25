@@ -18,7 +18,7 @@ router = APIRouter(prefix="/audit-logs", tags=["Audit"])
 @router.get("", response_model=PageResponse[AuditLogResponse], summary="List audit logs")
 def get_audit_logs(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.AUDIT_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.AUDIT_READ))],
     target_type: str | None = Query(default=None, max_length=64),
     target_id: str | None = Query(default=None, max_length=64),
     action: str | None = Query(default=None, max_length=80),

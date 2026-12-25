@@ -2,7 +2,12 @@
 
 from stayeasy.core.database import Base
 from stayeasy.modules.accounts.models import (
+    LoginAttempt,
+    PermissionRecord,
+    Role,
+    RolePermission,
     StaffPermissionOverride,
+    StaffRoleAssignment,
     StaffSession,
     StaffUser,
 )
@@ -26,11 +31,16 @@ __all__ = [
     "Guest",
     "Hotel",
     "IdempotencyRecord",
+    "LoginAttempt",
     "Payment",
+    "PermissionRecord",
+    "Role",
+    "RolePermission",
     "Room",
     "RoomAllocation",
     "RoomType",
     "StaffPermissionOverride",
+    "StaffRoleAssignment",
     "StaffSession",
     "StaffUser",
     "Stay",

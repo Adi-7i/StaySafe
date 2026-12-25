@@ -63,7 +63,7 @@ def create_app(
     manager = database_manager if database_manager is not None else db_manager
 
     configure_logging(level=cfg.log_level, use_json=cfg.log_json)
-    register_sensitive_values(cfg.all_secret_database_urls)
+    register_sensitive_values(cfg.all_secret_values)
 
     docs_enabled = cfg.effective_docs_enabled
     app = FastAPI(

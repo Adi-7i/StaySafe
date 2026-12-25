@@ -4,6 +4,7 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 
 - Architecture guide: [docs/architecture.md](docs/architecture.md)
 - Database engineering guide: [docs/database.md](docs/database.md)
+- Authentication, RBAC & Staff guide: [docs/authentication.md](docs/authentication.md)
 
 ## Technology Stack
 

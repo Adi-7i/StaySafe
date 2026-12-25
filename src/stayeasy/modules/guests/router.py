@@ -25,7 +25,7 @@ router = APIRouter(prefix="/guests", tags=["Guests"])
 @router.get("", response_model=PageResponse[GuestResponse], summary="Search guest profiles")
 def list_guests(
     db: DbSession,
-    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.GUESTS_VIEW))],
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.GUESTS_READ))],
     q: str | None = Query(default=None, max_length=150),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -44,7 +44,7 @@ def list_guests(
 def read_guest(
     guest_id: uuid.UUID,
     db: DbSession,
-    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.GUESTS_VIEW))],
+    actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.GUESTS_READ))],
 ) -> GuestResponse:
     guest = get_guest(db, guest_id)
     return to_guest_response(guest, include_sensitive=can_view_sensitive_guest_data(actor))

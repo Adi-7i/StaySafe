@@ -74,6 +74,22 @@ class IdempotencyConflictError(ConflictError):
     code = "idempotency_key_reused"
 
 
+class TooManyRequestsError(StayEasyError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "too_many_requests"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_seconds: int | None = None,
+        code: str | None = None,
+        details: Any | None = None,
+    ) -> None:
+        super().__init__(message, code=code, details=details)
+        self.retry_after_seconds = retry_after_seconds
+
+
 class DatabaseUnavailableError(StayEasyError):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     code = "database_unavailable"
@@ -115,7 +131,11 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StayEasyError)
     async def handle_stayeasy_error(_request: Request, exc: StayEasyError) -> JSONResponse:
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        headers: dict[str, str] | None = None
+        if exc.status_code == 401:
+            headers = {"WWW-Authenticate": "Bearer"}
+        elif isinstance(exc, TooManyRequestsError) and exc.retry_after_seconds is not None:
+            headers = {"Retry-After": str(max(1, exc.retry_after_seconds))}
         return _error_response(
             status_code=exc.status_code,
             code=exc.code,

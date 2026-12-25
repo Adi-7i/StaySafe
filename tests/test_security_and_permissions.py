@@ -19,13 +19,13 @@ from stayeasy.modules.accounts.permissions import Permission, compute_effective_
 
 
 def test_scrypt_password_hashing_and_verification() -> None:
-    hash_a = hash_password("StrongPass!123")
-    hash_b = hash_password("StrongPass!123")
+    hash_a = hash_password("StrongPass!1234")
+    hash_b = hash_password("StrongPass!1234")
     assert hash_a != hash_b  # random salt
-    assert hash_a.startswith("scrypt$")
-    assert verify_password("StrongPass!123", hash_a) is True
-    assert verify_password("WrongPass!123", hash_a) is False
-    assert verify_password("StrongPass!123", "invalid$hash") is False
+    assert hash_a.startswith("$argon2id$")
+    assert verify_password("StrongPass!1234", hash_a) is True
+    assert verify_password("WrongPass!1234", hash_a) is False
+    assert verify_password("StrongPass!1234", "invalid$hash") is False
     assert verify_password("", hash_a) is False
 
 
@@ -46,8 +46,8 @@ def test_effective_permissions_with_overrides() -> None:
     rec = compute_effective_permissions(StaffRole.RECEPTIONIST)
     assert Permission.BOOKINGS_CREATE in rec
     assert Permission.PAYMENTS_REFUND not in rec
-    assert Permission.REPORTS_VIEW not in rec
-    assert Permission.GUESTS_VIEW_SENSITIVE not in rec
+    assert Permission.REPORTS_READ not in rec
+    assert Permission.GUESTS_READ_SENSITIVE not in rec
 
     rec_with_override = compute_effective_permissions(
         StaffRole.RECEPTIONIST,

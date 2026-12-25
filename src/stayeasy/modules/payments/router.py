@@ -32,7 +32,7 @@ router = APIRouter(tags=["Payments"])
 def read_booking_balance(
     booking_id: uuid.UUID,
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.PAYMENTS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.PAYMENTS_READ))],
 ) -> BookingBalanceResponse:
     return get_booking_balance(db, booking_id)
 

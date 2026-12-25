@@ -1,10 +1,12 @@
-"""Granular permissions and provisional default role-permission mapping.
+"""Granular RBAC permissions and baseline role-permission matrix.
 
-NOTE: The role-permission matrix below is PROVISIONAL and pending final
-business confirmation before production rollout.
+NOTE: The role-permission matrix below is a conservative DEVELOPMENT BASELINE
+pending final hotel business confirmation before production rollout.
+Uses consistent ``resource.action`` semantics across API, DB, and OpenAPI.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from enum import StrEnum
 
 from stayeasy.core.constants import StaffRole
@@ -13,52 +15,105 @@ from stayeasy.core.constants import StaffRole
 class Permission(StrEnum):
     """Granular backend permissions guarding sensitive actions."""
 
-    # Accounts & Audit
-    ACCOUNTS_MANAGE = "accounts:manage"
-    ACCOUNTS_VIEW = "accounts:view"
-    AUDIT_VIEW = "audit:view"
+    # Staff, Roles & Audit (implemented in Phase 04)
+    STAFF_READ = "staff.read"
+    STAFF_CREATE = "staff.create"
+    STAFF_UPDATE = "staff.update"
+    STAFF_ACTIVATE = "staff.activate"
+    STAFF_DEACTIVATE = "staff.deactivate"
+    STAFF_RESET_PASSWORD = "staff.reset_password"  # noqa: S105
+    STAFF_REVOKE_SESSIONS = "staff.revoke_sessions"
+    ROLES_READ = "roles.read"
+    ROLES_MANAGE = "roles.manage"
+    AUDIT_READ = "audit.read"
 
-    # Hotel & Room Configuration
-    HOTEL_MANAGE = "hotel:manage"
-    ROOMS_VIEW = "rooms:view"
-    ROOMS_MANAGE = "rooms:manage"
-    ROOMS_STATE_UPDATE = "rooms:state_update"
+    # Hotel & Room Configuration (baseline for domain modules)
+    HOTEL_MANAGE = "hotel.manage"
+    ROOMS_READ = "rooms.read"
+    ROOMS_MANAGE = "rooms.manage"
+    ROOMS_STATE_UPDATE = "rooms.state_update"
 
     # Guests
-    GUESTS_VIEW = "guests:view"
-    GUESTS_MANAGE = "guests:manage"
-    GUESTS_VIEW_SENSITIVE = "guests:view_sensitive"
+    GUESTS_READ = "guests.read"
+    GUESTS_MANAGE = "guests.manage"
+    GUESTS_READ_SENSITIVE = "guests.read_sensitive"
 
     # Bookings & Stays
-    BOOKINGS_VIEW = "bookings:view"
-    BOOKINGS_CREATE = "bookings:create"
-    BOOKINGS_MANAGE = "bookings:manage"
-    BOOKINGS_CANCEL = "bookings:cancel"
-    BOOKINGS_OVERRIDE_RATE = "bookings:override_rate"
-    STAYS_CHECK_IN = "stays:check_in"
-    STAYS_CHECK_OUT = "stays:check_out"
-    STAYS_EXTEND = "stays:extend"
-    STAYS_ROOM_CHANGE = "stays:room_change"
-    STAYS_FORCE_CHECK_OUT = "stays:force_check_out"
+    BOOKINGS_READ = "bookings.read"
+    BOOKINGS_CREATE = "bookings.create"
+    BOOKINGS_MANAGE = "bookings.manage"
+    BOOKINGS_CANCEL = "bookings.cancel"
+    BOOKINGS_OVERRIDE_RATE = "bookings.override_rate"
+    STAYS_CHECK_IN = "stays.check_in"
+    STAYS_CHECK_OUT = "stays.check_out"
+    STAYS_EXTEND = "stays.extend"
+    STAYS_ROOM_CHANGE = "stays.room_change"
+    STAYS_FORCE_CHECK_OUT = "stays.force_check_out"
 
     # Payments
-    PAYMENTS_VIEW = "payments:view"
-    PAYMENTS_RECORD = "payments:record"
-    PAYMENTS_REFUND = "payments:refund"
-    PAYMENTS_REVERSE = "payments:reverse"
+    PAYMENTS_READ = "payments.read"
+    PAYMENTS_RECORD = "payments.record"
+    PAYMENTS_REFUND = "payments.refund"
+    PAYMENTS_REVERSE = "payments.reverse"
 
-    # Reports & Availability
-    DASHBOARD_VIEW = "dashboard:view"
-    REPORTS_VIEW = "reports:view"
+    # Dashboard & Reports
+    DASHBOARD_READ = "dashboard.read"
+    REPORTS_READ = "reports.read"
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionMeta:
+    permission: Permission
+    description: str
+    is_implemented: bool
+
+
+PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
+    # Phase 04 core auth/RBAC/audit
+    PermissionMeta(Permission.STAFF_READ, "View staff accounts and profiles.", True),
+    PermissionMeta(Permission.STAFF_CREATE, "Create new staff accounts.", True),
+    PermissionMeta(Permission.STAFF_UPDATE, "Update staff profile details.", True),
+    PermissionMeta(Permission.STAFF_ACTIVATE, "Activate disabled staff accounts.", True),
+    PermissionMeta(Permission.STAFF_DEACTIVATE, "Deactivate staff accounts.", True),
+    PermissionMeta(Permission.STAFF_RESET_PASSWORD, "Reset another staff member's password.", True),
+    PermissionMeta(Permission.STAFF_REVOKE_SESSIONS, "Revoke a staff member's sessions.", True),
+    PermissionMeta(Permission.ROLES_READ, "View roles and permission catalog.", True),
+    PermissionMeta(Permission.ROLES_MANAGE, "Assign roles and modify permissions.", True),
+    PermissionMeta(Permission.AUDIT_READ, "View security and operational audit records.", True),
+    # Domain modules (existing Phase 01 foundation; business workflows pending finalization)
+    PermissionMeta(Permission.HOTEL_MANAGE, "Manage single-hotel configuration.", False),
+    PermissionMeta(Permission.ROOMS_READ, "View floors, room types, rooms, availability.", False),
+    PermissionMeta(Permission.ROOMS_MANAGE, "Create/update floors, room types, rooms.", False),
+    PermissionMeta(Permission.ROOMS_STATE_UPDATE, "Update cleaning/maintenance states.", False),
+    PermissionMeta(Permission.GUESTS_READ, "Search and view guest profiles (masked IDs).", False),
+    PermissionMeta(Permission.GUESTS_MANAGE, "Create and update guest profiles.", False),
+    PermissionMeta(Permission.GUESTS_READ_SENSITIVE, "View unmasked guest ID & address.", False),
+    PermissionMeta(Permission.BOOKINGS_READ, "View bookings, arrivals, departures.", False),
+    PermissionMeta(Permission.BOOKINGS_CREATE, "Create reservations and walk-ins.", False),
+    PermissionMeta(Permission.BOOKINGS_MANAGE, "Confirm/update bookings.", False),
+    PermissionMeta(Permission.BOOKINGS_CANCEL, "Cancel bookings preserving history.", False),
+    PermissionMeta(Permission.BOOKINGS_OVERRIDE_RATE, "Override nightly booking rate.", False),
+    PermissionMeta(Permission.STAYS_CHECK_IN, "Check guests in.", False),
+    PermissionMeta(Permission.STAYS_CHECK_OUT, "Check guests out.", False),
+    PermissionMeta(Permission.STAYS_EXTEND, "Extend active stays.", False),
+    PermissionMeta(Permission.STAYS_ROOM_CHANGE, "Change allocated room during stay.", False),
+    PermissionMeta(Permission.STAYS_FORCE_CHECK_OUT, "Override balance check on checkout.", False),
+    PermissionMeta(Permission.PAYMENTS_READ, "View payment history and balances.", False),
+    PermissionMeta(Permission.PAYMENTS_RECORD, "Record incoming payments.", False),
+    PermissionMeta(Permission.PAYMENTS_REFUND, "Record authorized refunds.", False),
+    PermissionMeta(Permission.PAYMENTS_REVERSE, "Record authorized payment reversals.", False),
+    PermissionMeta(Permission.DASHBOARD_READ, "View operational dashboard summary.", False),
+    PermissionMeta(Permission.REPORTS_READ, "View operational and financial reports.", False),
+)
 
 
 _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
     {
-        Permission.ROOMS_VIEW,
+        Permission.ROOMS_READ,
         Permission.ROOMS_STATE_UPDATE,
-        Permission.GUESTS_VIEW,
+        Permission.GUESTS_READ,
         Permission.GUESTS_MANAGE,
-        Permission.BOOKINGS_VIEW,
+        Permission.BOOKINGS_READ,
         Permission.BOOKINGS_CREATE,
         Permission.BOOKINGS_MANAGE,
         Permission.BOOKINGS_CANCEL,
@@ -66,23 +121,24 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.STAYS_CHECK_OUT,
         Permission.STAYS_EXTEND,
         Permission.STAYS_ROOM_CHANGE,
-        Permission.PAYMENTS_VIEW,
+        Permission.PAYMENTS_READ,
         Permission.PAYMENTS_RECORD,
-        Permission.DASHBOARD_VIEW,
+        Permission.DASHBOARD_READ,
     }
 )
 
 _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
     {
-        Permission.ACCOUNTS_VIEW,
-        Permission.AUDIT_VIEW,
+        Permission.STAFF_READ,
+        Permission.ROLES_READ,
+        Permission.AUDIT_READ,
         Permission.ROOMS_MANAGE,
-        Permission.GUESTS_VIEW_SENSITIVE,
+        Permission.GUESTS_READ_SENSITIVE,
         Permission.BOOKINGS_OVERRIDE_RATE,
         Permission.STAYS_FORCE_CHECK_OUT,
         Permission.PAYMENTS_REFUND,
         Permission.PAYMENTS_REVERSE,
-        Permission.REPORTS_VIEW,
+        Permission.REPORTS_READ,
     }
 )
 
@@ -94,15 +150,38 @@ PROVISIONAL_ROLE_PERMISSIONS: dict[StaffRole, frozenset[Permission]] = {
     StaffRole.ADMIN: _ADMIN_PERMS,
 }
 
+ROLE_METADATA: dict[StaffRole, tuple[str, str]] = {
+    StaffRole.ADMIN: (
+        "Administrator",
+        "Full application administration, staff accounts, RBAC, and audit access.",
+    ),
+    StaffRole.MANAGER: (
+        "Manager",
+        "Reception operations, room states, reports, and approved financial actions.",
+    ),
+    StaffRole.RECEPTIONIST: (
+        "Receptionist",
+        "Front-desk rooms, guests, bookings, check-in/out, and recorded payments.",
+    ),
+}
+
+
+def split_permission_code(permission: Permission) -> tuple[str, str]:
+    resource, action = permission.value.split(".", 1)
+    return resource, action
+
 
 def compute_effective_permissions(
-    role: StaffRole,
+    role: StaffRole | None = None,
     *,
+    role_permissions: Iterable[Permission] = (),
     granted: Iterable[Permission] = (),
     denied: Iterable[Permission] = (),
 ) -> frozenset[Permission]:
-    """Compute a staff member's effective permissions from role + overrides."""
-    base = set(PROVISIONAL_ROLE_PERMISSIONS[role])
+    """Compute effective permissions from assigned roles + per-user allow/deny overrides."""
+    base: set[Permission] = set(role_permissions)
+    if not base and role is not None:
+        base.update(PROVISIONAL_ROLE_PERMISSIONS[role])
     base.update(granted)
     base.difference_update(denied)
     return frozenset(base)

@@ -127,6 +127,21 @@ class Settings(BaseSettings):
     allow_multi_room_bookings: bool = False
     allow_checkout_with_balance: bool = False
 
+    # Phase 04 Authentication & Security Configuration (provisional defaults).
+    argon2_time_cost: int = Field(default=3, ge=1, le=20)
+    argon2_memory_cost_kib: int = Field(default=65536, ge=8192, le=1048576)
+    argon2_parallelism: int = Field(default=4, ge=1, le=16)
+    password_min_length: int = Field(default=12, ge=8, le=64)
+    password_max_length: int = Field(default=256, ge=32, le=1024)
+    login_max_attempts: int = Field(default=5, ge=1, le=100)
+    login_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_throttle_minutes: int = Field(default=15, ge=1, le=1440)
+
+    # Optional CLI-only initial administrator bootstrap inputs (never hardcoded).
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_name: str | None = None
+    bootstrap_admin_password: SecretStr | None = None
+
     @field_validator("hotel_timezone")
     @classmethod
     def validate_hotel_timezone(cls, value: str) -> str:
@@ -264,6 +279,18 @@ class Settings(BaseSettings):
     @property
     def has_database_url(self) -> bool:
         return self.database_url_value is not None
+
+    @property
+    def bootstrap_admin_password_value(self) -> str | None:
+        return self._secret_value(self.bootstrap_admin_password)
+
+    @property
+    def all_secret_values(self) -> list[str]:
+        """All configured secrets (DB URLs + bootstrap admin password) for log redaction."""
+        values = list(self.all_secret_database_urls)
+        if self.bootstrap_admin_password_value:
+            values.append(self.bootstrap_admin_password_value)
+        return values
 
     @property
     def all_secret_database_urls(self) -> list[str]:

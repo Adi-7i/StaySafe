@@ -148,4 +148,4 @@ def update_guest(
 
 
 def can_view_sensitive_guest_data(actor: AuthenticatedActor) -> bool:
-    return actor.has_permission(Permission.GUESTS_VIEW_SENSITIVE)
+    return actor.has_permission(Permission.GUESTS_READ_SENSITIVE)

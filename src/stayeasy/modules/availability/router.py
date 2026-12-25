@@ -23,7 +23,7 @@ router = APIRouter(tags=["Availability & Dashboard"])
 )
 def read_availability(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
     check_in_date: date = Query(...),
     check_out_date: date = Query(...),
     floor_id: uuid.UUID | None = Query(default=None),
@@ -49,7 +49,7 @@ def read_availability(
 )
 def read_dashboard_summary(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
     target_date: date | None = Query(default=None, alias="date"),
 ) -> DashboardSummaryResponse:

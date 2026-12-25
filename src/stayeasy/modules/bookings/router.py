@@ -42,7 +42,7 @@ router = APIRouter(tags=["Bookings & Stays"])
 @router.get("/bookings", response_model=PageResponse[BookingResponse], summary="List bookings")
 def read_bookings(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
     status_filter: BookingStatus | None = Query(default=None, alias="status"),
     guest_id: uuid.UUID | None = Query(default=None),
     reference: str | None = Query(default=None, max_length=32),
@@ -94,7 +94,7 @@ def add_booking(
 def read_booking(
     booking_id: uuid.UUID,
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
 ) -> BookingResponse:
     return BookingResponse.model_validate(get_booking(db, booking_id))
 
@@ -204,7 +204,7 @@ def change_room_route(
 )
 def read_arrivals(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
     target_date: date | None = Query(default=None, alias="date"),
 ) -> list[BookingResponse]:
@@ -219,7 +219,7 @@ def read_arrivals(
 )
 def read_departures(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
     target_date: date | None = Query(default=None, alias="date"),
 ) -> list[BookingResponse]:
@@ -235,7 +235,7 @@ def read_departures(
 def read_guest_bookings(
     guest_id: uuid.UUID,
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PageResponse[BookingResponse]:

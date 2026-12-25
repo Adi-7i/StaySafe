@@ -101,8 +101,13 @@ def test_orm_mappers_configure_and_metadata_loaded() -> None:
     configure_mappers()
     expected_tables = {
         "staff_users",
+        "roles",
+        "permissions",
+        "role_permissions",
+        "staff_roles",
         "staff_permission_overrides",
         "staff_sessions",
+        "login_attempts",
         "audit_logs",
         "hotels",
         "floors",

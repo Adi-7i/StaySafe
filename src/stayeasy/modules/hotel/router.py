@@ -46,7 +46,7 @@ router = APIRouter(tags=["Hotel & Rooms"])
 @router.get("/hotel", response_model=HotelResponse, summary="Get hotel configuration")
 def read_hotel(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
 ) -> HotelResponse:
     return HotelResponse.model_validate(get_hotel(db))
 
@@ -63,7 +63,7 @@ def put_hotel(
 @router.get("/floors", response_model=list[FloorResponse], summary="List floors")
 def read_floors(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
     include_inactive: bool = Query(default=False),
 ) -> list[FloorResponse]:
     return [
@@ -100,7 +100,7 @@ def patch_floor(
 @router.get("/room-types", response_model=list[RoomTypeResponse], summary="List room types")
 def read_room_types(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
     include_inactive: bool = Query(default=False),
 ) -> list[RoomTypeResponse]:
     return [
@@ -142,7 +142,7 @@ def patch_room_type(
 @router.get("/rooms", response_model=list[RoomResponse], summary="List rooms")
 def read_rooms(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
     floor_id: uuid.UUID | None = Query(default=None),
     room_type_id: uuid.UUID | None = Query(default=None),
     is_active: bool | None = Query(default=None),
@@ -162,7 +162,7 @@ def read_rooms(
 def read_room(
     room_id: uuid.UUID,
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_VIEW))],
+    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROOMS_READ))],
 ) -> RoomResponse:
     return to_room_response(get_room(db, room_id))
 
