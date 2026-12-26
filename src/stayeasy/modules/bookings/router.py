@@ -310,11 +310,16 @@ def read_departures(
 def read_guest_bookings(
     guest_id: uuid.UUID,
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.BOOKINGS_READ))],
+    _actor: Annotated[
+        AuthenticatedActor,
+        Depends(require_permissions(Permission.BOOKINGS_READ, Permission.GUESTS_HISTORY_READ)),
+    ],
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PageResponse[BookingResponse]:
-    items, total = list_bookings(db, guest_id=guest_id, limit=limit, offset=offset)
+    items, total = list_bookings(
+        db, guest_id=guest_id, include_additional_occupant=True, limit=limit, offset=offset
+    )
     return PageResponse(
         items=[BookingResponse.model_validate(item) for item in items],
         total=total,

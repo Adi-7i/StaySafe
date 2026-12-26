@@ -25,7 +25,7 @@ from stayeasy.core.constants import (
     PaymentType,
 )
 from stayeasy.core.exceptions import BadRequestError, ConflictError, NotFoundError
-from stayeasy.core.money import ZERO_MONEY, quantize_money
+from stayeasy.core.money import ZERO_MONEY, quantize_money, stored_money
 from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.service import record_audit
@@ -381,7 +381,7 @@ def _create_offset_entry(
     }
 
     def _run(key: str | None, req_hash: str | None) -> PaymentResponse:
-        # Look up booking_id first, then lock Booking BEFORE Payment (matches checkout order).
+        # The booking lock serializes all ledger writes and checkout for this booking.
         booking_id = db.scalar(
             select(Payment.booking_id).where(Payment.id == original_payment_id).limit(1)
         )
@@ -391,7 +391,9 @@ def _create_offset_entry(
         if booking is None:
             raise NotFoundError("Booking not found.")
         original = db.scalar(
-            select(Payment).where(Payment.id == original_payment_id).with_for_update()
+            select(Payment).where(
+                Payment.id == original_payment_id, Payment.booking_id == booking.id
+            )
         )
         if original is None:
             raise NotFoundError("Original payment not found.")
@@ -572,9 +574,9 @@ def _apply_financial_adjustment(
                     f"({before_bal.net_payable}).",
                     code="discount_exceeds_payable",
                 )
-            resulting = quantize_money(before_bal.net_payable - clean_amount)
+            resulting = stored_money(before_bal.net_payable - clean_amount)
         else:
-            resulting = quantize_money(before_bal.net_payable + clean_amount)
+            resulting = stored_money(before_bal.net_payable + clean_amount)
 
         stay_id = _get_stay_id_for_booking(db, booking.id)
         now = utc_now()

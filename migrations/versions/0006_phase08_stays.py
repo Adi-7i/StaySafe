@@ -8,12 +8,11 @@ Revises: 0005_phase07_reservations
 Create Date: 2026-12-25
 """
 
-import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
+from migrations.rbac_seed import seed_permission
 
 revision: str = "0006_phase08_stays"
 down_revision: str | Sequence[str] | None = "0005_phase07_reservations"
@@ -22,14 +21,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def _seed_phase08_permissions() -> None:
-    bind = op.get_bind()
-    now = datetime.now(UTC)
-
-    bind.execute(
+    op.execute(
         sa.text(
             """
             UPDATE permissions
-            SET is_implemented = true, updated_at = :now
+            SET is_implemented = true, updated_at = now()
             WHERE code IN (
                 'stays.check_in',
                 'stays.check_out',
@@ -40,7 +36,6 @@ def _seed_phase08_permissions() -> None:
             )
             """
         ),
-        {"now": now},
     )
 
     new_perms = (
@@ -68,46 +63,7 @@ def _seed_phase08_permissions() -> None:
     )
 
     for code, resource, action, description, role_codes in new_perms:
-        perm_id = bind.execute(
-            sa.text("SELECT id FROM permissions WHERE code = :code"),
-            {"code": code},
-        ).scalar_one_or_none()
-        if perm_id is None:
-            perm_id = uuid.uuid4()
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO permissions
-                        (id, code, resource, action, description, is_implemented, created_at, updated_at)
-                    VALUES
-                        (:id, :code, :resource, :action, :description, true, :now, :now)
-                    """
-                ),
-                {
-                    "id": perm_id,
-                    "code": code,
-                    "resource": resource,
-                    "action": action,
-                    "description": description,
-                    "now": now,
-                },
-            )
-        for role_code in role_codes:
-            role_id = bind.execute(
-                sa.text("SELECT id FROM roles WHERE code = :code"),
-                {"code": role_code},
-            ).scalar_one_or_none()
-            if role_id is not None:
-                bind.execute(
-                    sa.text(
-                        """
-                        INSERT INTO role_permissions (role_id, permission_id, created_at)
-                        VALUES (:role_id, :perm_id, :now)
-                        ON CONFLICT (role_id, permission_id) DO NOTHING
-                        """
-                    ),
-                    {"role_id": role_id, "perm_id": perm_id, "now": now},
-                )
+        seed_permission(code, resource, action, description, role_codes)
 
 
 def upgrade() -> None:

@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session, selectinload
 from stayeasy.core.config import Settings
 from stayeasy.core.constants import (
     ACTIVE_ALLOCATION_STATUSES,
-    AllocationStatus,
     BookingStatus,
     ClimateType,
     OperationalState,
+    StayAssignmentStatus,
 )
 from stayeasy.core.exceptions import BadRequestError
 from stayeasy.core.time import to_hotel_date, utc_now
@@ -24,8 +24,8 @@ from stayeasy.modules.availability.schemas import (
     AvailableRoomItem,
     DashboardSummaryResponse,
 )
-from stayeasy.modules.bookings.models import Booking, RoomAllocation
-from stayeasy.modules.hotel.models import Room, RoomType
+from stayeasy.modules.bookings.models import Booking, RoomAllocation, StayRoomAssignment
+from stayeasy.modules.hotel.models import Hotel, Room, RoomType
 
 
 def check_availability(
@@ -158,7 +158,8 @@ def get_dashboard_summary(
 ) -> DashboardSummaryResponse:
     """Compute polling-friendly room operational & occupancy overview."""
     now = utc_now()
-    hotel_date = target_date or to_hotel_date(now, settings.hotel_timezone)
+    timezone = db.scalar(select(Hotel.timezone)) or settings.hotel_timezone
+    hotel_date = target_date or to_hotel_date(now, timezone)
     tomorrow = hotel_date + timedelta(days=1)
 
     rooms = list(db.scalars(select(Room)).all())
@@ -182,15 +183,12 @@ def get_dashboard_summary(
             )
         ).all()
     )
-    occupied_count = (
-        db.scalar(
-            select(func.count(func.distinct(RoomAllocation.room_id))).where(
-                RoomAllocation.status == AllocationStatus.OCCUPIED,
-                RoomAllocation.start_date < tomorrow,
-                RoomAllocation.end_date > hotel_date,
-            )
+    occupied_ids = set(
+        db.scalars(
+            select(StayRoomAssignment.room_id)
+            .join(Room, Room.id == StayRoomAssignment.room_id)
+            .where(StayRoomAssignment.status == StayAssignmentStatus.ACTIVE, Room.is_active)
         )
-        or 0
     )
     arrivals_today = (
         db.scalar(
@@ -220,8 +218,8 @@ def get_dashboard_summary(
         operational_ready=len(ready_ids),
         operational_cleaning=cleaning_count,
         operational_maintenance=maintenance_count,
-        occupied_tonight=occupied_count,
+        occupied_tonight=len(occupied_ids),
         reserved_arrivals_today=arrivals_today,
         expected_departures_today=departures_today,
-        unallocated_ready_rooms=len(ready_ids - allocated_tonight_ids),
+        unallocated_ready_rooms=len(ready_ids - allocated_tonight_ids - occupied_ids),
     )

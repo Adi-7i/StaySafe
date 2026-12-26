@@ -37,7 +37,7 @@ This document describes StayEasy's polling-friendly operational dashboard, floor
 
 - All reports resolve `Hotel.timezone` and `Hotel.currency_code` from PostgreSQL (fallback to `Settings`), converting business dates to half-open UTC bounds `[start_utc, end_utc)`. Date ranges reject reversed windows and cap at `366` days.
 - **`GET /api/v1/reports/check-ins`** — Completed `stays` rows by `actual_check_in_at` (room transfers never inflate check-in counts).
-- **`GET /api/v1/reports/check-outs`** — Completed `stays` rows by `actual_check_out_at`; settlement fields (`outstanding_balance`, `payment_status`) are populated **only** with `reports.outstanding.read` or `payments.read`.
+- **`GET /api/v1/reports/check-outs`** — Completed `stays` rows by `actual_check_out_at`; settlement fields (`outstanding_balance`, `payment_status`) are populated **only** with `reports.outstanding.read` or `payments.read`. `balance_basis: current_live_balance` describes the financial calculation.
 - **`GET /api/v1/reports/reservations`** — Clearly separates `created_in_period_count` (`bookings.created_at`) from `scheduled_arrivals_in_period_count` (`bookings.check_in_date`), with source, status, and room-type breakdowns.
 - **`GET /api/v1/reports/collections`** — **Daily recorded collections** (NOT recognized revenue or bank settlement), organized by `payments.occurred_at`. Separates `gross_receipts` (`cash`, `upi`, `card`), `completed_refunds`, `payment_reversals`, and `net_recorded_collections`. Discounts are excluded.
 - **`GET /api/v1/reports/outstanding-balances`** — **Current live balances** (`balance_basis = "current_live_balance"`, NOT historical as-of cutoffs) across `all`, `active_stays`, `future_reservations`, or `completed_stays`. Reuses `calculate_balance()` and exposes negative/overpayment credit separately (`total_overpaid_credit`).
@@ -51,8 +51,8 @@ This document describes StayEasy's polling-friendly operational dashboard, floor
 | `search.guests` | Admin, Manager, Receptionist | Guests inside global search |
 | `search.reservations` | Admin, Manager, Receptionist | Reservations search & global search |
 | `search.stays` | Admin, Manager, Receptionist | Stays inside global search |
-| `reports.read` | Admin, Manager | Legacy `/daily`, `/pending-balances`, `/occupancy` |
-| `reports.occupancy.read` | Admin, Manager | Granular occupancy reporting permission |
+| `reports.read` | Admin, Manager | Legacy `/daily` and `/pending-balances` |
+| `reports.occupancy.read` | Admin, Manager | `/reports/occupancy` |
 | `reports.arrivals.read` | Admin, Manager, Receptionist | `/reports/check-ins` |
 | `reports.departures.read` | Admin, Manager, Receptionist | `/reports/check-outs` (financials gated) |
 | `reports.reservations.read` | Admin, Manager | `/reports/reservations` |

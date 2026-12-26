@@ -48,7 +48,7 @@ Implemented in [rules.py](file:///home/lucifer/Desktop/StaySafe/src/stayeasy/mod
 - `POST /guests/{guest_id}/archive` & `POST /guests/{guest_id}/reactivate`
 - `GET /guests/{guest_id}/identification`, `POST /guests/{guest_id}/identification`, `PATCH /guests/{guest_id}/identification/{reference_id}`
 
-*(Note: Real booking history route `GET /api/v1/guests/{guest_id}/bookings` already exists in the `bookings` module backed by PostgreSQL; no fake history endpoints were added.)*
+- `GET /guests/{guest_id}/bookings` lists primary and additional occupant bookings. It requires `guests.history.read` and `bookings.read`.
 
 ## 6. Pending Policies
 

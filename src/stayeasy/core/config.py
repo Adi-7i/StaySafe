@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 from typing import Literal
-from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -12,7 +11,6 @@ from sqlalchemy.exc import ArgumentError
 
 _ALLOWED_PG_DRIVERS = frozenset({"postgresql", "postgresql+psycopg"})
 _ALLOWED_SSLMODES = frozenset({"disable", "allow", "prefer", "require", "verify-ca", "verify-full"})
-_SECURE_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
 _CURRENCY_LEN = 3
 
 
@@ -39,18 +37,10 @@ def _parse_pg_url_safely(raw_url: str, field_name: str) -> tuple[str, str | None
         )
     if not parsed.host:
         raise ValueError(f"{field_name} must specify a PostgreSQL host.")
-    sslmode: str | None = None
-    if parsed.query:
-        raw_ssl = parsed.query.get("sslmode")
-        if isinstance(raw_ssl, str):
-            sslmode = raw_ssl.lower()
-        elif isinstance(raw_ssl, tuple) and raw_ssl:
-            sslmode = raw_ssl[0].lower()
-    if sslmode is None and "?" in raw_url:
-        query_part = raw_url.split("?", 1)[1]
-        qs = parse_qs(query_part)
-        if qs.get("sslmode"):
-            sslmode = qs["sslmode"][0].lower()
+    raw_ssl = parsed.query.get("sslmode")
+    if isinstance(raw_ssl, tuple):
+        raise ValueError(f"{field_name} must specify sslmode only once.")
+    sslmode = raw_ssl.lower() if raw_ssl is not None else None
     if sslmode is not None and sslmode not in _ALLOWED_SSLMODES:
         raise ValueError(f"{field_name} specifies an unsupported sslmode.")
     return parsed.drivername, parsed.database, sslmode
@@ -125,7 +115,6 @@ class Settings(BaseSettings):
     default_currency: str = "INR"
     session_ttl_minutes: int = Field(default=480, ge=5, le=43200)
     allow_multi_room_bookings: bool = False
-    allow_checkout_with_balance: bool = False
 
     # Phase 04 Authentication & Security Configuration (provisional defaults).
     argon2_time_cost: int = Field(default=3, ge=1, le=20)
@@ -230,14 +219,14 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "database_bootstrap_url must not be set in the production runtime environment."
                 )
-            if self.database_url_value:
-                _, _, url_ssl = _parse_pg_url_safely(self.database_url_value, "database_url")
-                effective_ssl = url_ssl or self.db_sslmode
-                if effective_ssl not in _SECURE_SSLMODES:
-                    raise ValueError(
-                        "Production database_url must enforce TLS "
-                        "(sslmode=require, verify-ca, or verify-full)."
-                    )
+            for field_name in ("database_url", "database_migration_url"):
+                url = getattr(self, f"{field_name}_value")
+                if url:
+                    _, _, url_ssl = _parse_pg_url_safely(url, field_name)
+                    if (url_ssl or self.db_sslmode) != "verify-full":
+                        raise ValueError(
+                            f"Production {field_name} must enforce TLS with sslmode=verify-full."
+                        )
         return self
 
     def _secret_value(self, secret: SecretStr | None) -> str | None:

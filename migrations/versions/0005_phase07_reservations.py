@@ -9,7 +9,6 @@ Create Date: 2026-12-25
 """
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
@@ -63,12 +62,11 @@ def upgrade() -> None:
         ondelete="SET NULL",
     )
 
-    now = datetime.now(UTC)
-    op.get_bind().execute(
+    op.execute(
         sa.text(
             """
             UPDATE permissions
-            SET is_implemented = true, updated_at = :now
+            SET is_implemented = true, updated_at = now()
             WHERE code IN (
                 'bookings.read',
                 'bookings.create',
@@ -78,7 +76,6 @@ def upgrade() -> None:
             )
             """
         ),
-        {"now": now},
     )
 
 

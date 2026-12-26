@@ -496,6 +496,7 @@ def build_check_outs_report(
         to_date=to_date,
         timezone=tz_name,
         financial_fields_included=include_financials,
+        balance_basis="current_live_balance" if include_financials else None,
         total=int(total),
         limit=limit,
         offset=offset,

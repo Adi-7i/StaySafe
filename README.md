@@ -42,7 +42,6 @@ uv run alembic upgrade head --sql
 
 # Apply migrations explicitly once DB is authorized & bootstrapped
 uv run alembic upgrade head
-uv run alembic -x target=test upgrade head
 
 # Run API locally (liveness works without PostgreSQL)
 uv run uvicorn stayeasy.main:app --reload
@@ -52,7 +51,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
 uv run pytest
-uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'stayeasy_test'
+uv run pytest -m postgres   # Uses STAYEASY_DATABASE_URL from .env in isolated schemas
 ```
 
 ## Health, Versioning & OpenAPI
@@ -63,18 +62,16 @@ uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'sta
 
 ## Security & Database Separation Highlights
 
-- Distinct env URLs: `STAYEASY_DATABASE_BOOTSTRAP_URL`, `STAYEASY_DATABASE_URL`, `STAYEASY_DATABASE_MIGRATION_URL`, `STAYEASY_TEST_DATABASE_URL`, `STAYEASY_TEST_DATABASE_MIGRATION_URL`.
-- Bootstrap URL is forbidden in `production`; dev and test URLs are validated to target distinct databases; TLS is enforced in `production`.
+- The application uses `STAYEASY_DATABASE_URL`. Ordinary application migrations use `STAYEASY_DATABASE_MIGRATION_URL`. PostgreSQL integration tests reuse the application URL from `.env` and run migrations in their own schemas.
+- Bootstrap URL is forbidden in `production`; TLS is enforced in `production`.
 - SQLAlchemy runs with `hide_parameters=True`, `pool_pre_ping=True`, `pool_recycle=1800`, `connect_timeout=5`, and `statement_timeout=3000ms`.
 - All DB passwords/URLs are stored as `SecretStr` and proactively redacted from logs and error envelopes.
 
-## Current Status & Remaining Production Decisions
+## Phase 11 validation
 
-- **Implemented & live-verified against remote PostgreSQL 19.0 (`"StaySafe"`):**
-  - Phase 01 (Environment & toolchain), Phase 02 (Core architecture), Phase 03 (Database engineering, migration chain through `0007_phase09_payments (head)`), Phase 04 (Auth, Argon2id, sessions, RBAC, staff management), Phase 05 (Property & room inventory), Phase 06 (Guest profiles, masked ID references, duplicate detection), Phase 07 (Reservation & Availability Engine with `btree_gist` exclusion constraint `ex_room_allocations_no_active_overlap`), Phase 08 (Check-in, Stay & Check-out Lifecycle with `stay_room_assignments` partial unique active-occupancy indexes), and Phase 09 (Payment Management with append-only `payments` & `financial_adjustments`, `ExactMoneyDecimal`, authoritative balance & derived status, discounts/adjustments, refunds/reversals, deterministic `Booking`→`Payment` locking, idempotency, reconciliation, and checkout integration).
-- **Environment caveats (single-DB development setup):**
-  - Per user instruction, development and live verification share one remote database (`"StaySafe"`) under `appuser` (no separate `stayeasy_test` DB, no separate `stayeasy_migrator`/`stayeasy_runtime` roles because `appuser` lacks `CREATEROLE`), and PostgreSQL TLS is currently disabled on the VPS.
-  - `tests/test_postgres_integration.py` skips cleanly when `STAYEASY_TEST_DATABASE_URL` is unset.
-  - Before production: enable PostgreSQL TLS, split migrator/runtime DB roles (including `REVOKE UPDATE, DELETE ON payments, financial_adjustments FROM stayeasy_runtime`), configure a dedicated test database, rotate credentials, and co-locate the API with PostgreSQL.
-- **Deferred / out of scope:** Git initialization and pre-commit hooks, policy-gated `no-show` endpoint (`POST /reservations/{id}/no-show`), Phase 10 Dashboard/Search/Reporting expansion, online payment gateways/bank reconciliation, GST/tax invoicing/ERP, ID file uploads/OCR, frontend/desktop apps, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, and production deployment.
-# StaySafe
+Phases 01–10 provide the backend modules and APIs. The independent Phase 11 report records which behaviors were verified, which defects were remediated, and the remaining release gates.
+
+- [Phase 11 final validation](docs/phase11-final-validation.md)
+- [Dashboard, search and reporting](docs/dashboard_and_reporting.md)
+
+PostgreSQL tests use the existing `STAYEASY_DATABASE_URL` from `.env`. The account needs `CREATE` on the connected database so pytest can create disposable schemas. The database must already have `btree_gist`. See the [database guide](docs/database.md) for the isolation checks and test commands.

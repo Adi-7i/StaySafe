@@ -22,7 +22,7 @@ from stayeasy.core.constants import (
     StayStatus,
 )
 from stayeasy.core.database import get_db
-from stayeasy.core.exceptions import ConflictError, ForbiddenError
+from stayeasy.core.exceptions import BadRequestError, ConflictError, ForbiddenError
 from stayeasy.core.time import utc_now
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.permissions import PROVISIONAL_ROLE_PERMISSIONS, Permission
@@ -141,7 +141,6 @@ def test_walk_in_extension_and_transfer_schemas() -> None:
 
 
 def test_payment_balance_port_distinguishes_unavailable_from_zero() -> None:
-    strict_settings = Settings(_env_file=None, env="test", allow_checkout_with_balance=False)
     rec = make_actor(StaffRole.RECEPTIONIST)
     mgr = make_actor(StaffRole.MANAGER)
 
@@ -157,21 +156,14 @@ def test_payment_balance_port_distinguishes_unavailable_from_zero() -> None:
     assert res_unavail.outstanding_balance is None
 
     with pytest.raises(ConflictError) as exc_unavail:
-        evaluate_checkout_balance_policy(
-            res_unavail, settings=strict_settings, actor=rec, override_balance_check=False
-        )
+        evaluate_checkout_balance_policy(res_unavail, actor=rec, override_balance_check=False)
     assert exc_unavail.value.code == "balance_verification_unavailable"
 
-    with pytest.raises(ForbiddenError) as exc_forb:
+    with pytest.raises(ConflictError) as exc_unverified_override:
         evaluate_checkout_balance_policy(
-            res_unavail, settings=strict_settings, actor=rec, override_balance_check=True
+            res_unavail, actor=mgr, override_balance_check=True, override_reason="Guest departure"
         )
-    assert exc_forb.value.code == "force_checkout_forbidden"
-
-    # Manager override allowed
-    evaluate_checkout_balance_policy(
-        res_unavail, settings=strict_settings, actor=mgr, override_balance_check=True
-    )
+    assert exc_unverified_override.value.code == "balance_verification_unavailable"
 
     # Confirmed zero balance passes cleanly
     res_zero = BalanceLookupResult(
@@ -184,9 +176,7 @@ def test_payment_balance_port_distinguishes_unavailable_from_zero() -> None:
             outstanding_balance=Decimal("0.00"),
         ),
     )
-    evaluate_checkout_balance_policy(
-        res_zero, settings=strict_settings, actor=rec, override_balance_check=False
-    )
+    evaluate_checkout_balance_policy(res_zero, actor=rec, override_balance_check=False)
 
     # Confirmed outstanding balance blocks without override
     res_due = BalanceLookupResult(
@@ -200,10 +190,26 @@ def test_payment_balance_port_distinguishes_unavailable_from_zero() -> None:
         ),
     )
     with pytest.raises(ConflictError) as exc_due:
-        evaluate_checkout_balance_policy(
-            res_due, settings=strict_settings, actor=rec, override_balance_check=False
-        )
+        evaluate_checkout_balance_policy(res_due, actor=rec, override_balance_check=False)
     assert exc_due.value.code == "outstanding_balance"
+
+    with pytest.raises(ForbiddenError) as exc_forbidden:
+        evaluate_checkout_balance_policy(
+            res_due, actor=rec, override_balance_check=True, override_reason="Guest departure"
+        )
+    assert exc_forbidden.value.code == "force_checkout_forbidden"
+
+    with pytest.raises(BadRequestError) as exc_reason:
+        evaluate_checkout_balance_policy(
+            res_due, actor=mgr, override_balance_check=True, override_reason="   "
+        )
+    assert exc_reason.value.code == "checkout_override_reason_required"
+    assert (
+        evaluate_checkout_balance_policy(
+            res_due, actor=mgr, override_balance_check=True, override_reason=" Follow up tomorrow "
+        )
+        == "Follow up tomorrow"
+    )
 
 
 def test_stay_http_idempotency_and_history_rbac(test_settings: Settings) -> None:

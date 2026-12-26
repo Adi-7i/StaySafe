@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import status
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -103,7 +103,7 @@ def _lookup_idempotency(
     return existing
 
 
-def _load_booking(db: Session, booking_id: uuid.UUID) -> Booking:
+def _load_booking(db: Session, booking_id: uuid.UUID, *, for_update: bool = False) -> Booking:
     stmt = (
         select(Booking)
         .options(
@@ -114,7 +114,7 @@ def _load_booking(db: Session, booking_id: uuid.UUID) -> Booking:
         .where(Booking.id == booking_id)
         .execution_options(populate_existing=True)
     )
-    booking = db.scalar(stmt)
+    booking = db.scalar(stmt.with_for_update() if for_update else stmt)
     if booking is None:
         raise NotFoundError("Reservation not found.")
     return booking
@@ -442,7 +442,7 @@ def amend_reservation(
     actor: AuthenticatedActor,
 ) -> Booking:
     """Atomically amend a pre-check-in reservation preserving allocation history."""
-    booking = _load_booking(db, booking_id)
+    booking = _load_booking(db, booking_id, for_update=True)
     if booking.status not in (BookingStatus.PENDING, BookingStatus.CONFIRMED):
         raise ConflictError(
             f"Only pre-check-in reservations can be amended (current status: "
@@ -617,6 +617,7 @@ def list_bookings(
     status_filter: BookingStatus | None = None,
     source_filter: BookingSource | None = None,
     guest_id: uuid.UUID | None = None,
+    include_additional_occupant: bool = False,
     reference: str | None = None,
     from_date: date | None = None,
     to_date: date | None = None,
@@ -635,7 +636,12 @@ def list_bookings(
     if source_filter is not None:
         conditions.append(Booking.source == source_filter)
     if guest_id is not None:
-        conditions.append(Booking.primary_guest_id == guest_id)
+        primary_guest = Booking.primary_guest_id == guest_id
+        conditions.append(
+            or_(primary_guest, Booking.occupants.any(BookingOccupant.guest_id == guest_id))
+            if include_additional_occupant
+            else primary_guest
+        )
     if reference and reference.strip():
         conditions.append(Booking.booking_reference.ilike(f"%{reference.strip()}%"))
     if from_date is not None:
@@ -648,13 +654,15 @@ def list_bookings(
         count_stmt = count_stmt.where(predicate)
     total = db.scalar(count_stmt) or 0
     items = list(
-        db.scalars(stmt.order_by(Booking.created_at.desc()).offset(offset).limit(limit)).all()
+        db.scalars(
+            stmt.order_by(Booking.created_at.desc(), Booking.id).offset(offset).limit(limit)
+        ).all()
     )
     return items, total
 
 
 def confirm_booking(db: Session, *, booking_id: uuid.UUID, actor: AuthenticatedActor) -> Booking:
-    booking = _load_booking(db, booking_id)
+    booking = _load_booking(db, booking_id, for_update=True)
     ensure_booking_transition(booking.status, BookingStatus.CONFIRMED)
     now = utc_now()
     old_status = booking.status
@@ -682,7 +690,7 @@ def cancel_booking(
     payload: BookingCancelRequest,
     actor: AuthenticatedActor,
 ) -> Booking:
-    booking = _load_booking(db, booking_id)
+    booking = _load_booking(db, booking_id, for_update=True)
     ensure_booking_transition(booking.status, BookingStatus.CANCELLED)
     now = utc_now()
     old_status = booking.status
@@ -746,6 +754,7 @@ def check_out_booking(
         booking_id=booking_id,
         notes=payload.notes,
         override_balance_check=payload.override_balance_check,
+        override_reason=payload.override_reason,
         actor=actor,
         settings=settings,
     )

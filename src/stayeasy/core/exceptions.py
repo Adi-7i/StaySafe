@@ -102,12 +102,13 @@ def _error_response(
     message: str,
     details: Any | None = None,
     headers: dict[str, str] | None = None,
+    correlation_id: str | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "error": {
             "code": code,
             "message": message,
-            "correlation_id": correlation_id_var.get(),
+            "correlation_id": correlation_id or correlation_id_var.get(),
         }
     }
     if details is not None:
@@ -178,6 +179,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             code=f"http_{exc.status_code}",
             message=str(exc.detail) if exc.detail else "Request failed.",
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(IntegrityError)
@@ -285,13 +287,20 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(Exception)
-    async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
-        logger.error(
-            "unhandled_exception",
-            extra={"event": "unhandled_exception", "error_type": type(exc).__name__},
-        )
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        correlation_id = getattr(request.state, "correlation_id", None)
+        token = correlation_id_var.set(correlation_id)
+        try:
+            logger.error(
+                "unhandled_exception",
+                extra={"event": "unhandled_exception", "error_type": type(exc).__name__},
+            )
+        finally:
+            correlation_id_var.reset(token)
         return _error_response(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             code="internal_error",
             message="An unexpected internal error occurred.",
+            correlation_id=correlation_id,
+            headers={"X-Correlation-ID": correlation_id} if correlation_id else None,
         )

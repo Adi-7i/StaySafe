@@ -46,6 +46,7 @@ Added in migration `0006_phase08_stays`:
   - Locks `Stay` and `{old_room_id, new_room_id}` in **deterministic sorted UUID order** to prevent deadlocks.
   - Mid-stay transfer splits the old `RoomAllocation` (`end_date = effective_date`, `status = released`) and inserts a new `OCCUPIED` allocation for `[effective_date, old_end_date)`. Same-day transfer (`effective_date == alloc.start_date`) marks the old allocation `released` without altering `start_date`/`end_date`. Transfers past `alloc.end_date` are rejected with `400 invalid_transfer_date` (extend the stay first).
   - Closes old `StayRoomAssignment` as `transferred`, opens new `active` assignment, transitions vacated room to `cleaning` (with `RoomOperationalConditionHistory` record), and logs audit history atomically.
+  - Checked-in transfers retain the booking's agreed accommodation rate. Submit any authorized charge adjustment or discount separately through the reservation financial endpoints. An override in the active transfer request returns `400 transfer_rate_override_not_allowed`.
 - **Checkout (`POST /api/v1/stays/{stay_id}/check-out`):**
   - Evaluates balance via `PaymentBalanceProvider`, sets `Stay.status = completed` and `actual_check_out_at`, closes active `StayRoomAssignment` as `ended`, sets `Booking.status = checked_out`, releases active `RoomAllocation` (`released`), moves vacated room(s) to `cleaning` (never `ready`), and records `RoomOperationalConditionHistory` + audit entries atomically.
 - Legacy `/api/v1/bookings/{id}/check-in`, `/check-out`, `/extend`, and `/change-room` routes delegate to the same transactional helpers in `stays/service.py`.
@@ -56,10 +57,10 @@ Defined in `src/stayeasy/modules/stays/payment_port.py`:
 
 - `BalanceLookupResult(status="confirmed" | "unavailable", balance=BookingBalance | None, reason)`.
 - `SqlAlchemyPaymentBalanceProvider` never returns a default zero balance when ledger queries fail (`SQLAlchemyError` → `status="unavailable", balance=None`).
-- `evaluate_checkout_balance_policy()` enforces `allow_checkout_with_balance` independently of balance math:
-  - `unavailable` without override → `409 balance_verification_unavailable`.
-  - `outstanding_balance > 0` without override → `409 outstanding_balance`.
-  - Override requires `stays.force_check_out` (`403 force_checkout_forbidden` otherwise).
+- A confirmed balance at or below zero permits checkout. Any credit remains in the ledger.
+- A positive balance requires `override_balance_check: true`, a nonblank `override_reason`, and a manager or administrator with `stays.force_check_out`.
+- Checkout with unavailable balance verification returns `409 balance_verification_unavailable`.
+- The checkout audit records the approving manager, responsible staff member, timestamp, reason, and confirmed outstanding amount in the same transaction. The authorized caller performs and approves the exception. A checkout exception preserves the receivable.
 
 ## 5. Idempotency
 
@@ -101,7 +102,6 @@ Canonical routes under `/api/v1/`:
 
 - **No-show workflow (`POST /reservations/{id}/no-show`):** Intentionally not exposed until no-show cutoffs, grace periods, and allocation-release rules are approved.
 - Standard check-in/checkout times, early check-in, and late checkout fee/grace policies.
-- Stay extension pricing and room-transfer upgrade/downgrade pricing rules.
-- Final checkout outstanding-balance policy (`allow_checkout_with_balance` and manager override scope).
+- Stay extension pricing rules.
 - Early checkout handling of unused reserved dates (currently releases remaining allocation on checkout).
 - Mandatory guest ID verification rules and children/extra-bed capacity exceptions.

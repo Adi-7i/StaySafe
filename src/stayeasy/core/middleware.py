@@ -39,6 +39,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         correlation_id = _resolve_correlation_id(request)
+        request.state.correlation_id = correlation_id
         token = correlation_id_var.set(correlation_id)
         start = time.perf_counter()
         try:

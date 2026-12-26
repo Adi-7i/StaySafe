@@ -3,7 +3,8 @@
 import math
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import case, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from stayeasy.core.config import Settings
@@ -69,42 +70,43 @@ def record_failed_login_attempt(
     now = utc_now()
     window_cutoff = now - timedelta(minutes=settings.login_window_minutes)
 
-    attempt = db.scalar(
-        select(LoginAttempt)
-        .where(
-            LoginAttempt.identifier_hash == id_hash,
-            LoginAttempt.source_ip_key == ip_key,
-        )
-        .with_for_update()
+    cooldown = now + timedelta(minutes=settings.login_throttle_minutes)
+    reset_window = or_(
+        LoginAttempt.window_started_at < window_cutoff,
+        LoginAttempt.throttled_until <= now,
     )
-    if attempt is None:
-        attempt = LoginAttempt(
+    failed_count = case((reset_window, 1), else_=LoginAttempt.failed_count + 1)
+    statement = (
+        insert(LoginAttempt)
+        .values(
             identifier_hash=id_hash,
             source_ip_key=ip_key,
             failed_count=1,
             window_started_at=now,
             last_failed_at=now,
-            throttled_until=None,
+            throttled_until=cooldown if settings.login_max_attempts == 1 else None,
             updated_at=now,
         )
-        db.add(attempt)
-    else:
-        if attempt.window_started_at < window_cutoff or (
-            attempt.throttled_until is not None and attempt.throttled_until <= now
-        ):
-            attempt.failed_count = 1
-            attempt.window_started_at = now
-            attempt.throttled_until = None
-        else:
-            attempt.failed_count += 1
-        attempt.last_failed_at = now
-        attempt.updated_at = now
-
-    if attempt.failed_count >= settings.login_max_attempts:
-        attempt.throttled_until = now + timedelta(minutes=settings.login_throttle_minutes)
-
-    db.flush()
-    return attempt.failed_count, attempt.throttled_until
+        .on_conflict_do_update(
+            index_elements=[LoginAttempt.identifier_hash, LoginAttempt.source_ip_key],
+            set_={
+                "failed_count": failed_count,
+                "window_started_at": case(
+                    (reset_window, now), else_=LoginAttempt.window_started_at
+                ),
+                "last_failed_at": now,
+                "updated_at": now,
+                "throttled_until": case(
+                    (failed_count >= settings.login_max_attempts, cooldown),
+                    (reset_window, None),
+                    else_=LoginAttempt.throttled_until,
+                ),
+            },
+        )
+        .returning(LoginAttempt.failed_count, LoginAttempt.throttled_until)
+    )
+    failed, blocked_until = db.execute(statement).one()
+    return failed, blocked_until
 
 
 def clear_login_attempts(

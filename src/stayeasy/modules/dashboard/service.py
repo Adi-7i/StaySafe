@@ -106,18 +106,16 @@ def get_dashboard_overview(
         ).all()
     )
     reserved_not_occ = len((allocated_today_ids & active_ids) - occupied_ids)
+    assigned_ids = occupied_ids | allocated_today_ids
+    unassigned_rooms = [room for room in active_rooms if room.id not in assigned_ids]
     cleaning_count = sum(
-        1 for r in active_rooms if r.operational_state == OperationalState.CLEANING
+        1 for r in unassigned_rooms if r.operational_state == OperationalState.CLEANING
     )
     maintenance_count = sum(
-        1 for r in active_rooms if r.operational_state == OperationalState.MAINTENANCE
+        1 for r in unassigned_rooms if r.operational_state == OperationalState.MAINTENANCE
     )
     available_today = sum(
-        1
-        for r in active_rooms
-        if r.operational_state == OperationalState.READY
-        and r.id not in occupied_ids
-        and r.id not in allocated_today_ids
+        1 for r in unassigned_rooms if r.operational_state == OperationalState.READY
     )
 
     expected_arrivals = (

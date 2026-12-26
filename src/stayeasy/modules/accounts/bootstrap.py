@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from stayeasy.core.config import Settings
@@ -12,9 +12,6 @@ from stayeasy.core.security import hash_password, validate_password_policy
 from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.models import Role, StaffRoleAssignment, StaffUser
 from stayeasy.modules.audit.service import record_audit
-
-# Stable advisory lock key serializing concurrent bootstrap invocations on PostgreSQL.
-_BOOTSTRAP_ADVISORY_LOCK_KEY = 4200420042
 
 
 def bootstrap_initial_admin(
@@ -47,14 +44,8 @@ def bootstrap_initial_admin(
     except ValueError as exc:
         raise BadRequestError(str(exc), code="weak_password") from exc
 
-    # Serialize concurrent bootstrap runs inside the transaction.
-    if db.bind is not None and db.bind.dialect.name == "postgresql":
-        db.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": _BOOTSTRAP_ADVISORY_LOCK_KEY},
-        )
-
-    admin_role = db.scalar(select(Role).where(Role.code == StaffRole.ADMIN.value))
+    # Serialize bootstrap and privileged staff changes on the same schema-local role row.
+    admin_role = db.scalar(select(Role).where(Role.code == StaffRole.ADMIN.value).with_for_update())
     if admin_role is None:
         raise RuntimeError(
             "Admin role is missing. Apply Alembic migration 0002_phase04_auth_rbac first."

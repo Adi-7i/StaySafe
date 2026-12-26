@@ -16,7 +16,6 @@ from stayeasy.core.database import DatabaseManager, db_manager
 from stayeasy.core.exceptions import register_exception_handlers
 from stayeasy.core.logging import configure_logging, register_sensitive_values
 from stayeasy.core.middleware import RequestContextMiddleware
-from stayeasy.modules.health.router import get_db_manager
 from stayeasy.modules.health.router import router as health_router
 
 logger = logging.getLogger(__name__)
@@ -60,7 +59,12 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the StayEasy FastAPI application."""
     cfg = settings if settings is not None else get_settings()
-    manager = database_manager if database_manager is not None else db_manager
+    if database_manager is not None:
+        manager = database_manager
+    elif settings is not None:
+        manager = DatabaseManager(cfg)
+    else:
+        manager = db_manager
 
     configure_logging(level=cfg.log_level, use_json=cfg.log_json)
     register_sensitive_values(cfg.all_secret_values)
@@ -84,9 +88,6 @@ def create_app(
 
     if settings is not None:
         app.dependency_overrides[get_settings] = lambda: cfg
-    if database_manager is not None:
-        app.dependency_overrides[get_db_manager] = lambda: manager
-
     if cfg.allowed_hosts_list:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=cfg.allowed_hosts_list)
     if cfg.cors_origins_list:

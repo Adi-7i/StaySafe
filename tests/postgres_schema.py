@@ -1,0 +1,225 @@
+"""Run-owned PostgreSQL schemas on the application connection from .env."""
+
+import io
+import uuid
+from argparse import Namespace
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from alembic import command
+from alembic.config import Config
+from dotenv import dotenv_values
+from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from stayeasy.core.config import Settings, normalize_psycopg_url
+from stayeasy.core.database import build_postgres_connect_args
+from stayeasy.core.db_guards import assert_owned_test_schema
+from stayeasy.db_models import Base
+
+_ENV = dotenv_values(Path(__file__).resolve().parents[1] / ".env")
+APP_DATABASE_URL = _ENV.get("STAYEASY_DATABASE_URL")
+MIGRATION_DATABASE_URL = _ENV.get("STAYEASY_DATABASE_MIGRATION_URL")
+
+
+@dataclass(frozen=True)
+class SchemaConnections:
+    owner: Engine
+    runtime: Engine
+
+
+def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str) -> None:
+    quote = connection.dialect.identifier_preparer.quote_identifier
+    namespace, role = quote(schema), quote(runtime_role)
+    connection.exec_driver_sql(f"GRANT USAGE ON SCHEMA {namespace} TO {role}")
+    insert_only = {
+        "audit_logs",
+        "financial_adjustments",
+        "idempotency_records",
+        "payments",
+        "room_operational_condition_history",
+    }
+    mutable = set(Base.metadata.tables) - insert_only - {"permissions", "roles"}
+    deletable = {
+        "booking_occupants",
+        "login_attempts",
+        "role_permissions",
+        "staff_roles",
+        "staff_sessions",
+    }
+    for privilege, tables in (
+        ("SELECT", set(Base.metadata.tables)),
+        ("INSERT", mutable | insert_only),
+        ("UPDATE", mutable),
+        ("DELETE", deletable),
+    ):
+        targets = ", ".join(f"{namespace}.{quote(table)}" for table in sorted(tables))
+        connection.exec_driver_sql(f"GRANT {privilege} ON {targets} TO {role}")
+    # PostgreSQL row locks on the role record require UPDATE on a column.
+    connection.exec_driver_sql(f"GRANT UPDATE (updated_at) ON {namespace}.roles TO {role}")
+
+
+def make_test_engine(url: str, *, search_path: str, pool_size: int = 3) -> Engine:
+    normalized = normalize_psycopg_url(url)
+    settings = Settings()
+    statement_timeout = max(12000, settings.db_statement_timeout_ms)
+    options = build_postgres_connect_args(
+        normalized,
+        connect_timeout=settings.db_connect_timeout,
+        statement_timeout_ms=statement_timeout,
+        sslmode=settings.db_sslmode,
+    )
+    options["options"] = (
+        f"-c search_path={search_path} -c statement_timeout={statement_timeout}"
+        f" -c lock_timeout={statement_timeout // 2}"
+    )
+    return create_engine(
+        normalized,
+        connect_args=options,
+        hide_parameters=True,
+        pool_size=pool_size,
+        max_overflow=0,
+        pool_timeout=3 if pool_size > 1 else 1,
+    )
+
+
+def _verify_database(connection: Connection, database: str) -> None:
+    if connection.scalar(text("SELECT current_database()")) != database:
+        raise RuntimeError("Connected PostgreSQL database does not match STAYEASY_DATABASE_URL.")
+
+
+def _drop_run_schema(
+    connection: Connection, *, database: str, schema: str, schema_oid: int
+) -> None:
+    # RESTRICT rejects any dependency from another namespace instead of deleting it.
+    quote = connection.dialect.identifier_preparer.quote_identifier
+    namespace = quote(schema)
+    connection.exec_driver_sql(f"SET LOCAL search_path TO {namespace}")
+    assert_owned_test_schema(connection, database=database, schema=schema, schema_oid=schema_oid)
+    tables = connection.scalars(
+        text(
+            "SELECT relname FROM pg_catalog.pg_class "
+            "WHERE relnamespace = :oid AND relkind IN ('r', 'p')"
+        ),
+        {"oid": schema_oid},
+    ).all()
+    if tables:
+        qualified = ", ".join(f"{namespace}.{quote(name)}" for name in tables)
+        connection.exec_driver_sql(f"DROP TABLE {qualified} RESTRICT")
+    connection.exec_driver_sql(
+        f"DROP FUNCTION IF EXISTS {namespace}.reject_append_only_mutation() RESTRICT"
+    )
+    connection.execute(DropSchema(schema))
+
+
+def configure_isolated_engine(
+    engine: Engine, *, database: str, schema: str, schema_oid: int, runtime_role: str | None = None
+) -> None:
+    """Revalidate the live namespace at each logical connection checkout."""
+
+    @event.listens_for(engine, "engine_connect")
+    def check_namespace(connection: Connection) -> None:
+        try:
+            assert_owned_test_schema(
+                connection,
+                database=database,
+                schema=schema,
+                schema_oid=schema_oid,
+                runtime_role=runtime_role,
+            )
+        finally:
+            connection.rollback()
+
+
+@contextmanager
+def isolated_postgres(
+    url: str, *, migration_url: str | None = None, online_migration: bool = False
+) -> Iterator[SchemaConnections]:
+    parsed = make_url(url)
+    database = parsed.database
+    if not database or {"dbname", "database", "service"} & parsed.query.keys():
+        raise RuntimeError("The application URL must identify an unambiguous PostgreSQL database.")
+    configured_owner = make_url(migration_url) if migration_url else parsed
+    separate = configured_owner.username != parsed.username
+    owner_url = migration_url if separate and migration_url else url
+    if (configured_owner.host, configured_owner.port or 5432, configured_owner.database) != (
+        parsed.host,
+        parsed.port or 5432,
+        database,
+    ) or {"dbname", "database", "service"} & configured_owner.query.keys():
+        raise RuntimeError("The configured migration role must use the same PostgreSQL endpoint.")
+    runtime_role = parsed.username if separate else None
+    if separate and not runtime_role:
+        raise RuntimeError("The test runtime URL must specify a PostgreSQL role.")
+    schema = f"phase11_{uuid.uuid4().hex}"
+    catalog_engine = make_test_engine(owner_url, search_path="pg_catalog", pool_size=1)
+    isolated = make_test_engine(owner_url, search_path=schema)
+    runtime = make_test_engine(url, search_path=schema) if runtime_role else isolated
+    schema_oid: int | None = None
+    try:
+        with catalog_engine.begin() as connection:
+            _verify_database(connection, database)
+            if not connection.scalar(
+                text("SELECT has_database_privilege(current_database(), 'CREATE')")
+            ):
+                raise RuntimeError("STAYEASY_DATABASE_URL account needs CREATE on its database.")
+            connection.execute(CreateSchema(schema))
+            created_oid = cast(
+                int,
+                connection.execute(
+                    text("SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = :schema"),
+                    {"schema": schema},
+                ).scalar_one(),
+            )
+        schema_oid = created_oid
+        configure_isolated_engine(isolated, database=database, schema=schema, schema_oid=schema_oid)
+        with isolated.begin() as connection:
+            output = io.StringIO()
+            cfg = Config("alembic.ini", output_buffer=output)
+            cfg.cmd_opts = Namespace(x=["target=test"])
+            cfg.attributes.update(
+                connection=connection,
+                version_table_schema=schema,
+                test_database=database,
+                test_schema_oid=schema_oid,
+            )
+            target = "0008_phase10_reporting" if online_migration else "head"
+            command.upgrade(cfg, target, sql=True)
+            # Execute Alembic's DDL as one batch. The existing transaction owns commit/rollback.
+            driver = connection.connection.driver_connection
+            if driver is None:
+                raise RuntimeError("Isolated migration needs an open psycopg connection.")
+            with driver.cursor() as cursor:
+                cursor.execute(output.getvalue(), prepare=False)
+            if online_migration:
+                command.upgrade(cfg, "head")
+            assert set(Base.metadata.tables).issubset(
+                inspect(connection).get_table_names(schema=schema)
+            )
+            if runtime_role is not None:
+                _grant_runtime_access(connection, schema, runtime_role)
+        if runtime_role is not None:
+            configure_isolated_engine(
+                runtime,
+                database=database,
+                schema=schema,
+                schema_oid=schema_oid,
+                runtime_role=runtime_role,
+            )
+        yield SchemaConnections(owner=isolated, runtime=runtime)
+    finally:
+        if runtime is not isolated:
+            runtime.dispose()
+        isolated.dispose()
+        try:
+            if schema_oid is not None:
+                with catalog_engine.begin() as connection:
+                    _drop_run_schema(
+                        connection, database=database, schema=schema, schema_oid=schema_oid
+                    )
+        finally:
+            catalog_engine.dispose()

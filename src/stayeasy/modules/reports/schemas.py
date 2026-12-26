@@ -103,6 +103,7 @@ class CheckOutReportResponse(BaseModel):
     to_date: date
     timezone: str
     financial_fields_included: bool
+    balance_basis: Literal["current_live_balance"] | None = None
     total: int
     limit: int
     offset: int

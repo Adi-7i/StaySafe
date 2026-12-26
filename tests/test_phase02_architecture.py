@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.exc import OperationalError
@@ -227,8 +228,9 @@ def test_get_db_rolls_back_and_closes_session_on_error() -> None:
     fake_session = MagicMock()
     fake_factory = MagicMock(return_value=fake_session)
 
-    with patch("stayeasy.core.database.db_manager.get_session_factory", return_value=fake_factory):
-        gen = get_db()
+    app = create_app(Settings(env="test", database_url=None))
+    with patch.object(app.state.db_manager, "get_session_factory", return_value=fake_factory):
+        gen = get_db(Request({"type": "http", "app": app}))
         yielded = next(gen)
         assert yielded is fake_session
         with pytest.raises(RuntimeError, match="boom"):

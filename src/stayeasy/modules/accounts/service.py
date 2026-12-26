@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from datetime import timedelta
 
 from sqlalchemy import CursorResult, delete, func, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from stayeasy.core.config import Settings
 from stayeasy.core.constants import StaffRole
@@ -184,17 +184,15 @@ def _revoke_all_user_sessions(
     return int(result.rowcount or 0) if isinstance(result, CursorResult) else 0
 
 
-def _ensure_not_removing_last_active_admin(
-    db: Session,
-    *,
-    target_user_id: uuid.UUID,
-) -> None:
-    """Concurrency-safe guard ensuring at least one other active admin remains.
+def _lock_admin_role(db: Session) -> uuid.UUID | None:
+    """Serialize changes to staff activation and role assignments before reading state."""
+    return db.scalar(select(Role.id).where(Role.code == StaffRole.ADMIN.value).with_for_update())
 
-    Locks all active admin rows ``FOR UPDATE`` so concurrent deactivations or
-    demotions serialize cleanly inside PostgreSQL and cannot leave zero admins.
-    """
-    admin_role_id = db.scalar(select(Role.id).where(Role.code == StaffRole.ADMIN.value))
+
+def _ensure_not_removing_last_active_admin(
+    db: Session, *, admin_role_id: uuid.UUID | None, target_user_id: uuid.UUID
+) -> None:
+    """Check the active administrators after acquiring the admin role lock."""
     if admin_role_id is None:
         return
     active_admin_ids = list(
@@ -205,8 +203,6 @@ def _ensure_not_removing_last_active_admin(
                 StaffRoleAssignment.role_id == admin_role_id,
                 StaffUser.is_active.is_(True),
             )
-            .order_by(StaffUser.id.asc())
-            .with_for_update(of=StaffUser)
         ).all()
     )
     remaining = [uid for uid in active_admin_ids if uid != target_user_id]
@@ -387,24 +383,31 @@ def resolve_actor_from_token(db: Session, raw_token: str) -> AuthenticatedActor:
     """Validate an opaque bearer token and load live RBAC permissions from PostgreSQL."""
     token_hash = hash_opaque_token(raw_token)
     now = utc_now()
-    session = db.scalar(
-        select(StaffSession).where(
-            StaffSession.token_hash == token_hash,
-            StaffSession.revoked_at.is_(None),
-            StaffSession.expires_at > now,
+    result = (
+        db.execute(
+            select(StaffSession.id, StaffUser)
+            .join(StaffUser, StaffUser.id == StaffSession.staff_user_id)
+            .options(
+                selectinload(StaffUser.permission_overrides),
+                joinedload(StaffUser.role_assignments)
+                .joinedload(StaffRoleAssignment.role)
+                .joinedload(Role.permission_links)
+                .joinedload(RolePermission.permission),
+            )
+            .where(
+                StaffSession.token_hash == token_hash,
+                StaffSession.revoked_at.is_(None),
+                StaffSession.expires_at > now,
+                StaffUser.is_active.is_(True),
+            )
         )
+        .unique()
+        .one_or_none()
     )
-    if session is None:
+    if result is None:
         raise UnauthorizedError("Invalid or expired session token.", code="invalid_session")
 
-    user = db.scalar(
-        select(StaffUser)
-        .options(*_staff_load_options())  # type: ignore[arg-type]
-        .where(StaffUser.id == session.staff_user_id)
-    )
-    if user is None or not user.is_active:
-        raise UnauthorizedError("Invalid or expired session token.", code="invalid_session")
-
+    session_id, user = result
     return AuthenticatedActor(
         user_id=user.id,
         email=user.email,
@@ -412,7 +415,7 @@ def resolve_actor_from_token(db: Session, raw_token: str) -> AuthenticatedActor:
         role=user.role,
         roles=_get_assigned_roles(user),
         permissions=get_effective_permissions(user),
-        session_id=session.id,
+        session_id=session_id,
     )
 
 
@@ -636,6 +639,17 @@ def update_staff_user(
     actor: AuthenticatedActor,
 ) -> StaffUser:
     """Update profile, role, or status with self-modification & last-admin guards."""
+    if payload.role is not None and not actor.has_permission(Permission.ROLES_MANAGE):
+        raise ForbiddenError("Permission 'roles.manage' is required to change staff roles.")
+    if payload.is_active is not None:
+        required = Permission.STAFF_ACTIVATE if payload.is_active else Permission.STAFF_DEACTIVATE
+        if not actor.has_permission(required):
+            raise ForbiddenError(
+                f"Permission '{required.value}' is required to change staff status."
+            )
+    admin_role_id = (
+        _lock_admin_role(db) if payload.role is not None or payload.is_active is not None else None
+    )
     user = get_staff_user(db, user_id)
     if payload.role is not None or payload.is_active is not None:
         _ensure_no_self_privilege_change(actor=actor, target_user_id=user.id)
@@ -650,12 +664,16 @@ def update_staff_user(
     if payload.role is not None:
         _ensure_can_assign_roles(actor=actor, target_roles=[payload.role])
         if payload.role != StaffRole.ADMIN and StaffRole.ADMIN in _get_assigned_roles(user):
-            _ensure_not_removing_last_active_admin(db, target_user_id=user.id)
+            _ensure_not_removing_last_active_admin(
+                db, admin_role_id=admin_role_id, target_user_id=user.id
+            )
         role_entities = _resolve_role_entities(db, [payload.role])
         _sync_staff_roles(db, user=user, roles=role_entities, assigned_by_id=actor.user_id)
     if payload.is_active is not None:
         if not payload.is_active:
-            _ensure_not_removing_last_active_admin(db, target_user_id=user.id)
+            _ensure_not_removing_last_active_admin(
+                db, admin_role_id=admin_role_id, target_user_id=user.id
+            )
             user.is_active = False
             user.deactivated_at = utc_now()
             user.deactivated_by_id = actor.user_id
@@ -691,6 +709,7 @@ def activate_staff_user(
     user_id: uuid.UUID,
     actor: AuthenticatedActor,
 ) -> StaffUser:
+    _lock_admin_role(db)
     user = get_staff_user(db, user_id)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user.id)
     old_active = user.is_active
@@ -717,9 +736,10 @@ def deactivate_staff_user(
     user_id: uuid.UUID,
     actor: AuthenticatedActor,
 ) -> StaffUser:
+    admin_role_id = _lock_admin_role(db)
     user = get_staff_user(db, user_id)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user.id)
-    _ensure_not_removing_last_active_admin(db, target_user_id=user.id)
+    _ensure_not_removing_last_active_admin(db, admin_role_id=admin_role_id, target_user_id=user.id)
     now = utc_now()
     old_active = user.is_active
     user.is_active = False
@@ -750,12 +770,15 @@ def assign_staff_roles(
     actor: AuthenticatedActor,
 ) -> StaffUser:
     """Replace assigned roles on a staff user with escalation & last-admin guards."""
+    admin_role_id = _lock_admin_role(db)
     user = get_staff_user(db, user_id)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user.id)
     old_roles = sorted(r.value for r in _get_assigned_roles(user))
     new_role_set = set(payload.roles)
     if StaffRole.ADMIN in _get_assigned_roles(user) and StaffRole.ADMIN not in new_role_set:
-        _ensure_not_removing_last_active_admin(db, target_user_id=user.id)
+        _ensure_not_removing_last_active_admin(
+            db, admin_role_id=admin_role_id, target_user_id=user.id
+        )
 
     role_entities = _resolve_role_entities(db, new_role_set)
     _sync_staff_roles(db, user=user, roles=role_entities, assigned_by_id=actor.user_id)

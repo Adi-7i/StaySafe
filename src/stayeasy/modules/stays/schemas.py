@@ -64,6 +64,7 @@ class StayRoomTransferRequest(BaseModel):
 class StayCheckOutRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     override_balance_check: bool = False
+    override_reason: str | None = Field(default=None, max_length=500)
 
 
 class StayGuestSummary(BaseModel):

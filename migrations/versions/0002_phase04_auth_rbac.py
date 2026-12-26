@@ -9,19 +9,11 @@ Revises: 0001_phase01_initial_schema
 Create Date: 2026-12-25
 """
 
-import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from alembic import op
-
-from stayeasy.modules.accounts.permissions import (
-    PERMISSION_CATALOG,
-    PROVISIONAL_ROLE_PERMISSIONS,
-    ROLE_METADATA,
-    split_permission_code,
-)
+from migrations.rbac_seed import seed_permission
 
 revision: str = "0002_phase04_auth_rbac"
 down_revision: str | Sequence[str] | None = "0001_phase01_initial_schema"
@@ -30,99 +22,224 @@ depends_on: str | Sequence[str] | None = None
 
 
 def _seed_rbac() -> None:
-    bind = op.get_bind()
-    now = datetime.now(UTC)
+    # Snapshot of the shipped catalog so later application changes cannot alter this revision.
+    roles = (
+        (
+            "admin",
+            "Administrator",
+            "Full application administration, staff accounts, RBAC, and audit access.",
+        ),
+        (
+            "manager",
+            "Manager",
+            "Reception operations, room states, reports, and approved financial actions.",
+        ),
+        (
+            "receptionist",
+            "Receptionist",
+            "Front-desk rooms, guests, bookings, check-in/out, and recorded payments.",
+        ),
+    )
+    for code, name, description in roles:
+        op.execute(
+            sa.text(
+                """
+                INSERT INTO roles (id, code, name, description, is_system, created_at, updated_at)
+                VALUES (gen_random_uuid(), :code, :name, :description, true, now(), now())
+                ON CONFLICT (code) DO NOTHING
+                """
+            ).bindparams(code=code, name=name, description=description)
+        )
 
-    role_ids: dict[str, uuid.UUID] = {}
-    for role_enum, (name, description) in ROLE_METADATA.items():
-        existing = bind.execute(
-            sa.text("SELECT id FROM roles WHERE code = :code"),
-            {"code": role_enum.value},
-        ).scalar_one_or_none()
-        if existing is None:
-            role_id = uuid.uuid4()
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO roles (id, code, name, description, is_system, created_at, updated_at)
-                    VALUES (:id, :code, :name, :description, true, :now, :now)
-                    """
-                ),
-                {
-                    "id": role_id,
-                    "code": role_enum.value,
-                    "name": name,
-                    "description": description,
-                    "now": now,
-                },
-            )
-            role_ids[role_enum.value] = role_id
-        else:
-            role_ids[role_enum.value] = existing
+    permissions = (
+        ("staff.read", "View staff accounts and profiles.", ("manager", "admin")),
+        ("staff.create", "Create new staff accounts.", ("admin",)),
+        ("staff.update", "Update staff profile details.", ("admin",)),
+        ("staff.activate", "Activate disabled staff accounts.", ("admin",)),
+        ("staff.deactivate", "Deactivate staff accounts.", ("admin",)),
+        ("staff.reset_password", "Reset another staff member's password.", ("admin",)),
+        ("staff.revoke_sessions", "Revoke a staff member's sessions.", ("admin",)),
+        ("roles.read", "View roles and permission catalog.", ("manager", "admin")),
+        ("roles.manage", "Assign roles and modify permissions.", ("admin",)),
+        ("audit.read", "View security and operational audit records.", ("manager", "admin")),
+        ("hotel.manage", "Manage single-hotel configuration.", ("admin",)),
+        (
+            "rooms.read",
+            "View floors, room types, rooms, overview.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("rooms.manage", "Create/update/toggle floors, types, rooms.", ("manager", "admin")),
+        ("rooms.rates_manage", "Configure room type base rates & room overrides.", ("admin",)),
+        (
+            "rooms.state_update",
+            "Update cleaning/maintenance states.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "rooms.history_read",
+            "View room configuration and condition history.",
+            ("manager", "admin"),
+        ),
+        (
+            "guests.read",
+            "Search and view guest profiles (masked).",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("guests.create", "Create new guest profiles.", ("receptionist", "manager", "admin")),
+        (
+            "guests.update",
+            "Update operational guest profiles.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "guests.manage",
+            "Full operational guest management.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("guests.archive", "Archive guest profiles without deletion.", ("manager", "admin")),
+        ("guests.reactivate", "Reactivate archived guest profiles.", ("manager", "admin")),
+        ("guests.read_sensitive", "View sensitive guest details.", ("manager", "admin")),
+        (
+            "guests.identity.read",
+            "View masked guest identification references.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "guests.identity.manage",
+            "Record/update masked guest ID references.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("guests.history.read", "View guest operational history.", ("manager", "admin")),
+        (
+            "bookings.read",
+            "View bookings, arrivals, departures.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "bookings.create",
+            "Create reservations and walk-ins.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("bookings.manage", "Confirm/amend reservations.", ("receptionist", "manager", "admin")),
+        (
+            "bookings.cancel",
+            "Cancel reservations preserving history.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("bookings.override_rate", "Override nightly booking rate.", ("manager", "admin")),
+        (
+            "stays.read",
+            "View stays and active room assignments.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("stays.check_in", "Check guests in.", ("receptionist", "manager", "admin")),
+        ("stays.check_out", "Check guests out.", ("receptionist", "manager", "admin")),
+        ("stays.extend", "Extend active stays.", ("receptionist", "manager", "admin")),
+        (
+            "stays.room_change",
+            "Change allocated room during stay.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("stays.force_check_out", "Override balance check on checkout.", ("manager", "admin")),
+        (
+            "stays.occupancy.read",
+            "View arrivals, departures, in-house guests, and live occupancy.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "stays.history.read",
+            "View stay lifecycle history and room assignment trail.",
+            ("manager", "admin"),
+        ),
+        (
+            "payments.read",
+            "View payment records and balances.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "payments.record",
+            "Record incoming advance/partial payments.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "payments.history.read",
+            "View chronological financial ledger history.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("payments.refund", "Record authorized refunds.", ("manager", "admin")),
+        ("payments.reverse", "Record authorized payment reversals.", ("manager", "admin")),
+        (
+            "payments.discount.apply",
+            "Apply authorized accommodation discounts.",
+            ("manager", "admin"),
+        ),
+        ("payments.adjust", "Apply authorized charge adjustments.", ("manager", "admin")),
+        (
+            "payments.reconcile",
+            "Run internal booking financial reconciliation checks.",
+            ("manager", "admin"),
+        ),
+        (
+            "dashboard.read",
+            "View operational dashboard summary.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "dashboard.financial.read",
+            "View financial summary metrics inside the dashboard.",
+            ("manager", "admin"),
+        ),
+        (
+            "search.guests",
+            "Search guest profiles in global search.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "search.reservations",
+            "Search reservations in centralized/global search.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "search.stays",
+            "Search active and historical stays.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("reports.read", "View operational and financial reports.", ("manager", "admin")),
+        ("reports.occupancy.read", "View occupancy reports.", ("manager", "admin")),
+        (
+            "reports.arrivals.read",
+            "View daily check-in reports.",
+            ("receptionist", "manager", "admin"),
+        ),
+        (
+            "reports.departures.read",
+            "View daily check-out reports.",
+            ("receptionist", "manager", "admin"),
+        ),
+        ("reports.reservations.read", "View reservation summary reports.", ("manager", "admin")),
+        (
+            "reports.collections.read",
+            "View daily collection financial reports.",
+            ("manager", "admin"),
+        ),
+        (
+            "reports.outstanding.read",
+            "View outstanding balance financial reports.",
+            ("manager", "admin"),
+        ),
+    )
+    for code, description, role_codes in permissions:
+        resource, action = code.split(".", 1)
+        seed_permission(code, resource, action, description, role_codes)
 
-    perm_ids: dict[str, uuid.UUID] = {}
-    for meta in PERMISSION_CATALOG:
-        code = meta.permission.value
-        resource, action = split_permission_code(meta.permission)
-        existing = bind.execute(
-            sa.text("SELECT id FROM permissions WHERE code = :code"),
-            {"code": code},
-        ).scalar_one_or_none()
-        if existing is None:
-            perm_id = uuid.uuid4()
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO permissions
-                        (id, code, resource, action, description, is_implemented, created_at, updated_at)
-                    VALUES
-                        (:id, :code, :resource, :action, :description, :is_impl, :now, :now)
-                    """
-                ),
-                {
-                    "id": perm_id,
-                    "code": code,
-                    "resource": resource,
-                    "action": action,
-                    "description": meta.description,
-                    "is_impl": meta.is_implemented,
-                    "now": now,
-                },
-            )
-            perm_ids[code] = perm_id
-        else:
-            perm_ids[code] = existing
-
-    for role_enum, perms in PROVISIONAL_ROLE_PERMISSIONS.items():
-        role_id = role_ids[role_enum.value]
-        for perm in perms:
-            perm_id = perm_ids[perm.value]
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO role_permissions (role_id, permission_id, created_at)
-                    VALUES (:role_id, :perm_id, :now)
-                    ON CONFLICT (role_id, permission_id) DO NOTHING
-                    """
-                ),
-                {"role_id": role_id, "perm_id": perm_id, "now": now},
-            )
-
-    # Backfill staff_roles for any pre-existing staff_users rows safely.
-    existing_staff = bind.execute(sa.text("SELECT id, role FROM staff_users")).all()
-    for user_id, legacy_role in existing_staff:
-        backfill_role_id = role_ids.get(str(legacy_role).lower())
-        if backfill_role_id is not None:
-            bind.execute(
-                sa.text(
-                    """
-                    INSERT INTO staff_roles (staff_user_id, role_id, assigned_by_id, assigned_at)
-                    VALUES (:user_id, :role_id, NULL, :now)
-                    ON CONFLICT (staff_user_id, role_id) DO NOTHING
-                    """
-                ),
-                {"user_id": user_id, "role_id": backfill_role_id, "now": now},
-            )
+    op.execute(
+        """
+        INSERT INTO staff_roles (staff_user_id, role_id, assigned_by_id, assigned_at)
+        SELECT staff_users.id, roles.id, NULL, now()
+        FROM staff_users JOIN roles ON roles.code = lower(staff_users.role)
+        ON CONFLICT (staff_user_id, role_id) DO NOTHING
+        """
+    )
 
 
 def upgrade() -> None:

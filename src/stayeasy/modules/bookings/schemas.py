@@ -69,6 +69,7 @@ class CheckInRequest(BaseModel):
 class CheckOutRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     override_balance_check: bool = False
+    override_reason: str | None = Field(default=None, max_length=500)
 
 
 class StayExtendRequest(BaseModel):

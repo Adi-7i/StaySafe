@@ -70,7 +70,9 @@ def read_pending_balances_report(
 )
 def read_occupancy_report(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_READ))],
+    _actor: Annotated[
+        AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_OCCUPANCY_READ))
+    ],
     from_date: date = Query(...),
     to_date: date = Query(...),
 ) -> OccupancySummaryResponse:

@@ -2,17 +2,18 @@
 
 StayEasy uses **synchronous SQLAlchemy 2.x** with **psycopg 3** and **Alembic** against the user's **self-hosted remote PostgreSQL server** (no local PostgreSQL installation, no Docker database, and no SQLite substitute).
 
-## 1. Dedicated Databases & Environment Separation
+## 1. PostgreSQL connection configuration
 
-| Database | Purpose | Runtime Env Var | Migration Env Var |
-| --- | --- | --- | --- |
-| `stayeasy` | Development database | `STAYEASY_DATABASE_URL` | `STAYEASY_DATABASE_MIGRATION_URL` |
-| `stayeasy_test` | Isolated automated test DB | `STAYEASY_TEST_DATABASE_URL` | `STAYEASY_TEST_DATABASE_MIGRATION_URL` |
+| Env var | Use |
+| --- | --- |
+| `STAYEASY_DATABASE_URL` | Application runtime and PostgreSQL integration tests in per-case schemas |
+| `STAYEASY_DATABASE_MIGRATION_URL` | Ordinary application schema migrations |
+| `STAYEASY_DATABASE_BOOTSTRAP_URL` | Optional setup tool for new deployments |
 
 - `STAYEASY_DATABASE_BOOTSTRAP_URL` is used **only** by `scripts/bootstrap_db.py` to provision missing databases and project roles. It is forbidden in `production` runtime environments and never used by the API or Alembic.
 - All connection URLs use `SecretStr` (redacted from `repr()`, validation errors, and JSON logs) and enforce `postgresql+psycopg://` (plain `postgresql://` is normalized to synchronous `postgresql+psycopg://`).
 - Passwords with special characters must be percent-encoded (handled automatically by `build_role_url()`).
-- Remote TLS: set `?sslmode=require` (or `verify-ca` / `verify-full`) in the URL or set `STAYEASY_DB_SSLMODE`. Production enforces TLS.
+- Remote TLS: set `?sslmode=require` (or `verify-ca` / `verify-full`) in the URL or set `STAYEASY_DB_SSLMODE`. Production requires verify-full for the runtime and migration URLs.
 
 ## 2. Least-Privilege Roles
 
@@ -20,13 +21,11 @@ StayEasy uses **synchronous SQLAlchemy 2.x** with **psycopg 3** and **Alembic** 
 | --- | --- | --- |
 | Bootstrap account (user-supplied) | `CREATEDB` + `CREATEROLE` (or DBA) | Never used by runtime API or Alembic |
 | `stayeasy_migrator` | Owns `stayeasy` & `public` schema; `USAGE, CREATE`; manages tables, constraints, indexes, `alembic_version` | `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION` |
-| `stayeasy_runtime` | `CONNECT` on `stayeasy`; `USAGE` on `public`; `SELECT, INSERT, UPDATE, DELETE` on tables; `USAGE, SELECT, UPDATE` on sequences | Cannot run DDL, drop/alter tables, create DBs/roles, or connect to `stayeasy_test` |
-| `stayeasy_test_migrator` | Same as migrator, scoped strictly to `stayeasy_test` | Cannot connect to `stayeasy` |
-| `stayeasy_test_runtime` | Same as runtime, scoped strictly to `stayeasy_test` | Cannot connect to `stayeasy` |
+| `stayeasy_runtime` | `CONNECT` on `stayeasy`; `USAGE` on `public`; `SELECT, INSERT, UPDATE, DELETE` on tables; `USAGE, SELECT, UPDATE` on sequences | Cannot run DDL, drop/alter tables, or create databases or roles |
 
 > **PostgreSQL 16+ note for non-superuser bootstrap accounts:** If the bootstrap user has `CREATEROLE` without `SUPERUSER`, PostgreSQL may require `GRANT stayeasy_migrator TO <bootstrap_user>;` (and same for `stayeasy_test_migrator`) to execute `ALTER DEFAULT PRIVILEGES FOR ROLE ...`. If `btree_gist` creation requires superuser on your server, run `\c stayeasy` and `CREATE EXTENSION IF NOT EXISTS btree_gist;` (and same for `stayeasy_test`) once as a DBA.
 
-## 3. Idempotent Bootstrap Procedure
+## 3. Optional bootstrap for new deployments
 
 1. Copy `.env.example` to `.env` locally (mode `0600`) and set `STAYEASY_DATABASE_BOOTSTRAP_URL`. Do **not** paste credentials in chat.
 2. Run:
@@ -35,7 +34,7 @@ StayEasy uses **synchronous SQLAlchemy 2.x** with **psycopg 3** and **Alembic** 
 uv run python scripts/bootstrap_db.py
 ```
 
-The script:
+The optional script includes legacy dedicated-test provisioning. The current integration suite requires only the configured application database. The script:
 - Connects to maintenance DB `postgres` on the same host/port/TLS parameters using `AUTOCOMMIT` (required for `CREATE DATABASE`).
 - Checks PostgreSQL server version and account privileges.
 - Verifies ownership markers (`pg_database` comment) if a database already exists — refuses to modify unrecognized databases.
@@ -89,21 +88,25 @@ uv run alembic upgrade head --sql
 # Apply migrations to dev DB (uses STAYEASY_DATABASE_MIGRATION_URL)
 uv run alembic upgrade head
 
-# Apply migrations to isolated test DB (uses STAYEASY_TEST_DATABASE_MIGRATION_URL + identity guard)
-uv run alembic -x target=test upgrade head
-
 # Inspect current revision and heads
 uv run alembic current
 uv run alembic heads
 ```
 
-## 8. Real PostgreSQL Integration Tests
-
-`tests/test_postgres_integration.py` enforces `assert_test_url_targets_expected_db()` and `assert_live_engine_is_test_db()` before any mutating operation, refusing `stayeasy` or any unrecognized DB.
+## 8. Real PostgreSQL integration tests
 
 ```bash
-uv run pytest -m postgres
+uv run pytest -m postgres -ra
+uv run pytest -m postgres -k bounded_operational_performance -s
 ```
+
+The fixtures read `STAYEASY_DATABASE_URL` directly from the project’s `.env`. All test sessions and concurrent connections use that URL’s database. The account needs database-level `CREATE` to create a schema it owns. The existing database needs `btree_gist`. The fixtures leave server configuration and account grants untouched.
+
+Each test receives a schema named `phase11_<random UUID>`. The pool verifies the database, schema OID, schema owner and active search path before handing out a connection. Its search path contains only the fixture schema, with PostgreSQL’s implicit system catalog. Alembic tracks revisions within that schema and references the existing `btree_gist` UUID operator class by its qualified name. The connectivity case executes the latest revision online after installing the prerequisites as a batch. Other cases render the same revision chain with Alembic and execute it as a transaction-bound batch to reduce network round trips.
+
+Cleanup again checks the database and run-owned schema identity. It drops the run’s tables and guard function with `RESTRICT`, then drops that empty schema. An unexpected external dependency makes cleanup fail with an error. Ordinary application tables remain outside the fixture’s search path.
+
+The account that creates the fixture schemas has DDL rights there. The suite can verify its actual rights and the ordinary schema’s privilege metadata. A restricted-runtime DDL denial requires a separately authorized runtime role. The suite reports this as blocked when it only has the fixture owner. [PostgreSQL schema and search path semantics](https://www.postgresql.org/docs/19/ddl-schemas.html).
 
 ## 9. Backup & Recovery Requirements (VPS Operational Baseline)
 
@@ -115,5 +118,5 @@ Before storing real hotel data on the self-hosted VPS:
 
 ## 10. Known Limitations & Unresolved Decisions
 
-- Remote PostgreSQL bootstrap, live migrations, and `pytest -m postgres` cannot execute until `.env` contains `STAYEASY_DATABASE_BOOTSTRAP_URL` (or the dedicated dev/test URLs).
+- Ordinary schema migrations still require the configured migration account. The integration suite uses the existing application URL and applies migrations only in its fixture schemas.
 - Provisional policy defaults pending confirmation: `STAYEASY_HOTEL_TIMEZONE=UTC`, `STAYEASY_DEFAULT_CURRENCY=INR`, single-room booking limit, checkout-with-balance guard, auth/session TTL, and role-permission matrix.

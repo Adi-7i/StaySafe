@@ -30,7 +30,7 @@ from stayeasy.core.constants import (
 )
 from stayeasy.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from stayeasy.core.logging import correlation_id_var
-from stayeasy.core.money import quantize_money
+from stayeasy.core.money import quantize_money, stored_money
 from stayeasy.core.time import nights_between, to_hotel_date, utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
@@ -692,7 +692,8 @@ def walk_in_check_in_idempotent(
                     code="guest_archived",
                 )
         else:
-            assert payload.new_guest is not None
+            if payload.new_guest is None:
+                raise BadRequestError("Provide a primary guest or a new guest profile.")
             g_in = payload.new_guest
             full_name = g_in.full_name.strip()
             masked_ref = mask_document_reference(g_in.id_reference) if g_in.id_reference else None
@@ -954,7 +955,7 @@ def execute_extend_stay_in_session(
     }
     booking.check_out_date = new_check_out_date
     alloc.end_date = new_check_out_date
-    booking.expected_amount = quantize_money(
+    booking.expected_amount = stored_money(
         booking.expected_amount + (extra_rate * Decimal(extra_nights))
     )
     if notes:
@@ -1038,7 +1039,8 @@ def extend_stay_idempotent(
             idempotency_key=key,
             request_hash=req_hash,
         )
-        assert updated_stay is not None
+        if updated_stay is None:
+            raise RuntimeError("Stay extension returned no stay.")
         return build_stay_detail_response(
             db, updated_stay, hotel_date=to_hotel_date(utc_now(), tz_name)
         )
@@ -1091,6 +1093,13 @@ def execute_room_transfer_in_session(
     if alloc.room_id == new_room_id:
         raise BadRequestError("Destination room must be different from the current room.")
 
+    if booking.status == BookingStatus.CHECKED_IN and nightly_rate_override is not None:
+        raise BadRequestError(
+            "Active room transfers preserve the agreed rate. "
+            "Record approved adjustments separately.",
+            code="transfer_rate_override_not_allowed",
+        )
+
     _, tz_name = _resolve_hotel_timezone(db, settings)
     now = utc_now()
     hotel_today = to_hotel_date(now, tz_name)
@@ -1134,11 +1143,15 @@ def execute_room_transfer_in_session(
         end_date=alloc.end_date,
     )
 
-    new_rate = _resolve_nightly_rate(
-        room=new_room,
-        override_rate=nightly_rate_override,
-        actor=actor,
-        fallback_rate=alloc.agreed_nightly_rate,
+    new_rate = (
+        booking.agreed_nightly_rate
+        if booking.status == BookingStatus.CHECKED_IN
+        else _resolve_nightly_rate(
+            room=new_room,
+            override_rate=nightly_rate_override,
+            actor=actor,
+            fallback_rate=alloc.agreed_nightly_rate,
+        )
     )
 
     old_room_id = alloc.room_id
@@ -1282,7 +1295,8 @@ def transfer_stay_room_idempotent(
             idempotency_key=key,
             request_hash=req_hash,
         )
-        assert updated_stay is not None
+        if updated_stay is None:
+            raise RuntimeError("Room transfer returned no stay.")
         return build_stay_detail_response(
             db, updated_stay, hotel_date=to_hotel_date(utc_now(), tz_name)
         )
@@ -1303,6 +1317,7 @@ def execute_check_out_in_session(
     booking_id: uuid.UUID,
     notes: str | None,
     override_balance_check: bool,
+    override_reason: str | None = None,
     actor: AuthenticatedActor,
     settings: Settings,
     balance_provider: PaymentBalanceProvider | None = None,
@@ -1324,11 +1339,11 @@ def execute_check_out_in_session(
         booking_id=booking.id,
         expected_amount=booking.expected_amount,
     )
-    evaluate_checkout_balance_policy(
+    approval_reason = evaluate_checkout_balance_policy(
         balance_result,
-        settings=settings,
         actor=actor,
         override_balance_check=override_balance_check,
+        override_reason=override_reason,
     )
 
     rooms_to_lock = {
@@ -1382,6 +1397,14 @@ def execute_check_out_in_session(
         "outstanding_balance": balance_result.outstanding_balance,
         "rooms_moved_to_cleaning": rooms_moved_to_cleaning,
     }
+    if approval_reason is not None:
+        audit_new["settlement_exception"] = {
+            "outstanding_amount": balance_result.outstanding_balance,
+            "responsible_staff_id": actor.user_id,
+            "approving_manager_id": actor.user_id,
+            "reason": approval_reason,
+            "approved_at": now,
+        }
     record_audit(
         db,
         actor_id=actor.user_id,
@@ -1444,7 +1467,10 @@ def check_out_stay_idempotent(
     idempotency_key: str | None = None,
 ) -> tuple[StayCheckOutResponse, bool]:
     _, tz_name = _resolve_hotel_timezone(db, settings)
-    hash_payload = {"stay_id": str(stay_id), **payload.model_dump(mode="json")}
+    payload_data = payload.model_dump(mode="json")
+    if payload.override_reason is None:
+        payload_data.pop("override_reason")
+    hash_payload = {"stay_id": str(stay_id), **payload_data}
 
     def _run(key: str | None, req_hash: str | None) -> StayCheckOutResponse:
         stay = _load_stay(db, stay_id)
@@ -1453,13 +1479,15 @@ def check_out_stay_idempotent(
             booking_id=stay.booking_id,
             notes=payload.notes,
             override_balance_check=payload.override_balance_check,
+            override_reason=payload.override_reason,
             actor=actor,
             settings=settings,
             balance_provider=balance_provider,
             idempotency_key=key,
             request_hash=req_hash,
         )
-        assert updated_stay is not None
+        if updated_stay is None:
+            raise RuntimeError("Checkout returned no stay.")
         return StayCheckOutResponse(
             stay=build_stay_detail_response(
                 db, updated_stay, hotel_date=to_hotel_date(utc_now(), tz_name)

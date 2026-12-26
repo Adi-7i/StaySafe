@@ -118,7 +118,7 @@ def redact_value(value: Any) -> Any:
             else:
                 result[str_key] = redact_value(item)
         return result
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if isinstance(value, list | tuple | set | frozenset):
         return [redact_value(item) for item in value]
     return value
 
@@ -153,6 +153,11 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
+class RedactingTextFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_text(super().format(record))
+
+
 def configure_logging(level: str = "INFO", use_json: bool = True) -> None:
     """Configure root logging cleanly without duplicating handlers."""
     root = logging.getLogger()
@@ -164,7 +169,7 @@ def configure_logging(level: str = "INFO", use_json: bool = True) -> None:
         handler.setFormatter(JsonLogFormatter())
     else:
         handler.setFormatter(
-            logging.Formatter(
+            RedactingTextFormatter(
                 "%(asctime)s | %(levelname)s | %(name)s | cid=%(correlation_id)s | %(message)s"
             )
         )

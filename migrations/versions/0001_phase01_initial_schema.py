@@ -24,7 +24,19 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
+    migration_config = op.get_context().config
+    extension_schema = (
+        migration_config.attributes.get("test_btree_gist_schema")
+        if migration_config is not None
+        else None
+    )
+    room_opclass = ""
+    if extension_schema is None:
+        op.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
+    else:
+        # Resolve only the required opclass outside the run schema, without extending search_path.
+        namespace = op.get_bind().dialect.identifier_preparer.quote_identifier(extension_schema)
+        room_opclass = f" {namespace}.gist_uuid_ops"
 
     op.create_table(
         "staff_users",
@@ -427,11 +439,11 @@ def upgrade() -> None:
     # Database-level concurrency guard against overlapping active room allocations.
     # Half-open [start_date, end_date) permits back-to-back check-out/check-in on the same day.
     op.execute(
-        """
+        f"""
         ALTER TABLE room_allocations
         ADD CONSTRAINT ex_room_allocations_no_active_overlap
         EXCLUDE USING gist (
-            room_id WITH =,
+            room_id{room_opclass} WITH =,
             daterange(start_date, end_date, '[)') WITH &&
         )
         WHERE (status IN ('reserved', 'occupied'))

@@ -65,7 +65,7 @@ STAYEASY_BOOTSTRAP_ADMIN_PASSWORD="..." \
 uv run python scripts/bootstrap_admin.py
 ```
 
-Protected by PostgreSQL transaction advisory lock (`pg_advisory_xact_lock`), preventing duplicate initial administrators even under concurrent invocations.
+A PostgreSQL row lock on the administrator role serializes bootstrap and staff privilege changes within the active schema.
 
 ## 6. Login Abuse Protection & Security Audit
 
