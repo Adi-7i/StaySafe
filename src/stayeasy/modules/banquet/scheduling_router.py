@@ -1,20 +1,16 @@
 """Availability, blocked intervals, and authorized dated maintenance operations."""
 
 import uuid
-from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, Query, Request, status
 
 from stayeasy.api.deps import DbSession, require_permissions
-from stayeasy.core.database import unit_of_work
-from stayeasy.core.exceptions import ConflictError
 from stayeasy.core.pagination import PageParams, PageResponse
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.banquet import allocations, availability
-from stayeasy.modules.banquet.allocation_models import AllocationCategory, BanquetAllocation
+from stayeasy.modules.banquet.allocation_models import AllocationCategory
 from stayeasy.modules.banquet.allocation_schemas import (
     AllocationHistoryEntry,
     AllocationQuery,
@@ -25,9 +21,8 @@ from stayeasy.modules.banquet.allocation_schemas import (
     MaintenancePatch,
     MaintenanceResponse,
 )
-from stayeasy.modules.banquet.schemas import ReasonRequest, RequestModel
-from stayeasy.modules.payments.idempotency import compute_request_hash, find_operation_replay
-from stayeasy.modules.payments.models import IdempotencyRecord
+from stayeasy.modules.banquet.mutations import IdempotencyKey, perform_mutation
+from stayeasy.modules.banquet.schemas import ReasonRequest
 
 router = APIRouter(prefix="/banquet", tags=["Banquet scheduling"])
 
@@ -38,59 +33,8 @@ MaintenanceEditor = Annotated[
     AuthenticatedActor, Depends(require_permissions(Permission.BANQUET_MAINTENANCE_MANAGE))
 ]
 AllocationFilters = Annotated[AllocationQuery, Query()]
-IdempotencyKey = Annotated[
-    str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[!-~]+$")
-]
 _require_maintenance_read = require_permissions(Permission.BANQUET_MAINTENANCE_READ)
 _require_history_read = require_permissions(Permission.BANQUET_ALLOCATION_HISTORY_READ)
-
-
-def _maintenance_write(
-    db: DbSession,
-    actor: AuthenticatedActor,
-    key: str,
-    operation: str,
-    target_id: uuid.UUID,
-    payload: RequestModel,
-    action: Callable[[], BanquetAllocation],
-    *,
-    response_status: int = 200,
-) -> MaintenanceResponse:
-    scope = f"banquet:maint:{operation}:{actor.user_id}"
-    request_hash = compute_request_hash(
-        {
-            "target_id": str(target_id),
-            "payload": payload.model_dump(mode="json", exclude_unset=True),
-        }
-    )
-    try:
-        with unit_of_work(db):
-            replay = find_operation_replay(db, scope=scope, key=key, request_hash=request_hash)
-            if replay is not None:
-                return MaintenanceResponse.model_validate(replay.response_body)
-            result = allocations.maintenance_response(action())
-            db.add(
-                IdempotencyRecord(
-                    scope=scope,
-                    key=key,
-                    request_hash=request_hash,
-                    response_status=response_status,
-                    response_body=result.model_dump(mode="json"),
-                    created_by_id=actor.user_id,
-                )
-            )
-            return result
-    except (ConflictError, IntegrityError) as exc:
-        # A concurrent winner can commit while this operation waits on a hall or row lock.
-        if isinstance(exc, IntegrityError) and (
-            getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-            != "uq_idempotency_scope_key"
-        ):
-            raise
-        replay = find_operation_replay(db, scope=scope, key=key, request_hash=request_hash)
-        if replay is None:
-            raise
-        return MaintenanceResponse.model_validate(replay.response_body)
 
 
 @router.get("/availability", summary="Search banquet hall availability")
@@ -129,14 +73,17 @@ def create_maintenance(
     payload: MaintenanceCreate,
     key: IdempotencyKey,
 ) -> MaintenanceResponse:
-    return _maintenance_write(
+    return perform_mutation(
         db,
         actor,
         key,
-        "create",
+        "maint:create",
         hall_id,
         payload,
-        lambda: allocations.create_maintenance(db, hall_id, payload, actor),
+        MaintenanceResponse,
+        lambda: allocations.maintenance_response(
+            allocations.create_maintenance(db, hall_id, payload, actor)
+        ),
         response_status=201,
     )
 
@@ -162,14 +109,17 @@ def modify_maintenance(
     payload: MaintenancePatch,
     key: IdempotencyKey,
 ) -> MaintenanceResponse:
-    return _maintenance_write(
+    return perform_mutation(
         db,
         actor,
         key,
-        "modify",
+        "maint:modify",
         allocation_id,
         payload,
-        lambda: allocations.modify_maintenance(db, allocation_id, payload, actor),
+        MaintenanceResponse,
+        lambda: allocations.maintenance_response(
+            allocations.modify_maintenance(db, allocation_id, payload, actor)
+        ),
     )
 
 
@@ -181,15 +131,22 @@ def release_maintenance(
     payload: ReasonRequest,
     key: IdempotencyKey,
 ) -> MaintenanceResponse:
-    return _maintenance_write(
+    return perform_mutation(
         db,
         actor,
         key,
-        "release",
+        "maint:release",
         allocation_id,
         payload,
-        lambda: allocations.release_allocation(
-            db, allocation_id, actor, reason=payload.reason, category=AllocationCategory.MAINTENANCE
+        MaintenanceResponse,
+        lambda: allocations.maintenance_response(
+            allocations.release_allocation(
+                db,
+                allocation_id,
+                actor,
+                reason=payload.reason,
+                category=AllocationCategory.MAINTENANCE,
+            )
         ),
     )
 

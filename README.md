@@ -4,6 +4,7 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 
 - [V1.1 banquet architecture and implementation report](docs/banquet-v1.1.md)
 - [V1.1 banquet availability and scheduling](docs/banquet-scheduling.md)
+- [V1.1 banquet customers and event bookings](docs/banquet-booking.md)
 - Architecture guide: [docs/architecture.md](docs/architecture.md)
 - Database engineering guide: [docs/database.md](docs/database.md)
 - Authentication, RBAC & Staff guide: [docs/authentication.md](docs/authentication.md)

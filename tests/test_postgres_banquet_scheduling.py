@@ -325,12 +325,17 @@ def test_postgresql_rejects_invalid_writes_without_application_validation(
                 )
             )
         assert getattr(invalid_layout.value.orig, "sqlstate", None) == "23503"
+        # Drain the deferred projection checks before exercising the hard-delete guards.
+        db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        with pytest.raises(DBAPIError) as referenced, db.begin_nested():
+            db.execute(text("TRUNCATE banquet_allocations"))
+        assert getattr(referenced.value.orig, "sqlstate", None) == "0A000"
         for statement in (
             update(BanquetAllocation)
             .where(BanquetAllocation.id == allocation_id)
             .values(category=AllocationCategory.MAINTENANCE),
             text("DELETE FROM banquet_allocations WHERE id = :id").bindparams(id=valid_maintenance),
-            text("TRUNCATE banquet_allocations"),
+            text("TRUNCATE banquet_allocations, banquet_bookings"),
         ):
             with pytest.raises(ProgrammingError) as protected, db.begin_nested():
                 db.execute(statement)
@@ -420,7 +425,7 @@ def test_availability_filters_maintenance_and_privacy(banquet: BanquetFixture) -
         ).status_code
         == 403
     )
-    assert client.post("banquet/reservations", json={}).status_code == 404
+    assert client.post("banquet/allocations", json={}).status_code == 404
 
 
 def test_maintenance_api_retries_permissions_and_audit(banquet: BanquetFixture) -> None:

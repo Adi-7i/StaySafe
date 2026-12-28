@@ -5,7 +5,7 @@ from datetime import UTC
 from typing import Any
 
 from psycopg.errors import ExclusionViolation, UniqueViolation
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,7 +30,9 @@ from stayeasy.modules.banquet.allocation_schemas import (
     MaintenanceResponse,
     ReservationSchedule,
 )
+from stayeasy.modules.banquet.booking_models import BanquetBooking, BookingState
 from stayeasy.modules.banquet.models import BanquetHall, BanquetHallLayout, HallCondition
+from stayeasy.modules.banquet.occupancy import ensure_physical_window
 from stayeasy.modules.banquet.scheduling import Schedule, build_schedule
 from stayeasy.modules.hotel.models import Hotel
 
@@ -83,7 +85,7 @@ def _ensure_blocking(allocation: BanquetAllocation) -> None:
         )
 
 
-def _validate_reservation_eligibility(
+def validate_reservation_eligibility(
     db: Session, hall: BanquetHall, payload: ReservationSchedule
 ) -> None:
     if not hall.is_active:
@@ -126,11 +128,25 @@ def reservation_blocks_future(
         BanquetAllocation.released_at.is_(None),
         BanquetAllocation.effective_range.overlaps(Range(utc_now(), None, bounds="[)")),
     )
-    if smaller_capacity is not None:
+    actual = select(BanquetBooking.id).where(BanquetBooking.hall_id == hall_id)
+    if smaller_capacity is None:
+        actual = actual.where(
+            or_(
+                BanquetBooking.status == BookingState.IN_PROGRESS,
+                (BanquetBooking.status == BookingState.COMPLETED)
+                & (BanquetBooking.cleanup_until > utc_now()),
+            )
+        )
+    else:
         query = query.where(BanquetAllocation.guest_count > smaller_capacity)
+        actual = actual.where(
+            BanquetBooking.status == BookingState.IN_PROGRESS,
+            BanquetBooking.guest_count > smaller_capacity,
+        )
     if layout_id is not None:
         query = query.where(BanquetAllocation.layout_id == layout_id)
-    return bool(db.scalar(select(query.exists())))
+        actual = actual.where(BanquetBooking.layout_id == layout_id)
+    return bool(db.scalar(select(or_(query.exists(), actual.exists()))))
 
 
 def allocation_summary(allocation: BanquetAllocation) -> AllocationSummary:
@@ -250,7 +266,15 @@ def create_reservation_allocation(
         raise NotFoundError(
             "Banquet reservation owner was not found.", code="banquet_reservation_not_found"
         )
-    _validate_reservation_eligibility(db, hall, payload)
+    validate_reservation_eligibility(db, hall, payload)
+    ensure_physical_window(
+        db,
+        hall.id,
+        build_schedule(
+            payload.start_at, payload.end_at, payload.setup_minutes, payload.cleanup_minutes
+        ),
+        exclude_booking_id=reservation_id,
+    )
     allocation = BanquetAllocation(
         **payload.model_dump(),
         hotel_id=hall.hotel_id,
@@ -279,7 +303,15 @@ def modify_reservation_allocation(
     )
     _ensure_blocking(allocation)
     hall = lock_halls(db, allocation.hall_id, payload.hall_id)[payload.hall_id]
-    _validate_reservation_eligibility(db, hall, payload)
+    validate_reservation_eligibility(db, hall, payload)
+    ensure_physical_window(
+        db,
+        hall.id,
+        build_schedule(
+            payload.start_at, payload.end_at, payload.setup_minutes, payload.cleanup_minutes
+        ),
+        exclude_booking_id=allocation.reservation_id,
+    )
     return _modify(
         db,
         allocation,
@@ -297,6 +329,7 @@ def create_maintenance(
     actor: AuthenticatedActor,
 ) -> BanquetAllocation:
     hall = lock_halls(db, hall_id)[hall_id]
+    ensure_physical_window(db, hall.id, build_schedule(payload.start_at, payload.end_at))
     allocation = BanquetAllocation(
         hall_id=hall.id,
         hotel_id=hall.hotel_id,
@@ -340,6 +373,8 @@ def modify_maintenance(
     _ensure_blocking(allocation)
     lock_halls(db, allocation.hall_id)
     window = _schedule_for_patch(allocation, payload)
+    if (window.start_at, window.end_at) != (allocation.start_at, allocation.end_at):
+        ensure_physical_window(db, allocation.hall_id, window)
     fields: dict[str, Any] = {"start_at": window.start_at, "end_at": window.end_at}
     if payload.maintenance_reason is not None:
         fields["maintenance_reason"] = payload.maintenance_reason

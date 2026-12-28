@@ -61,6 +61,8 @@ An existing allocation is locked before the affected hall rows. Hall rows are al
 
 B04 must create the reservation owner in the same transaction as confirmation, or lock its existing owner before changing an allocation. It must authorize the booking operation, supply the expected guest count and any layout, and handle a conflict by rolling back the booking changes. B04 owns booking state transitions, customer and contact references, and agreed commercial snapshots. Persist the booking transition, allocation history and idempotency result atomically. Allocation history keeps stable reservation and hall references across moves and releases.
 
+B04 now implements the booking and actual occupancy integration. [B04 event lifecycle](banquet-booking.md)
+
 ## Decisions still open
 
 - Default setup and cleanup durations and whether buffers are chargeable. Omitted buffers contribute zero elapsed minutes. The technical input limit is seven days per buffer.

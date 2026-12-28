@@ -74,7 +74,7 @@ def test_banquet_openapi_and_unauthenticated_routes(client: TestClient) -> None:
     prefix = "/api/v1/banquet"
     assert client.get(f"{prefix}/halls").status_code == 401
     paths = client.get("/openapi.json").json()["paths"]
-    assert len([path for path in paths if path.startswith(prefix)]) == 19
+    assert len([path for path in paths if path.startswith(prefix)]) == 33
     assert paths[f"{prefix}/halls/{{hall_id}}/rates"]["post"]["security"]
     assert "201" in paths[f"{prefix}/halls"]["post"]["responses"]
     assert "422" in paths[f"{prefix}/halls"]["get"]["responses"]

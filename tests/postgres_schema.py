@@ -111,10 +111,14 @@ def _drop_run_schema(
     if tables:
         qualified = ", ".join(f"{namespace}.{quote(name)}" for name in tables)
         connection.exec_driver_sql(f"DROP TABLE {qualified} RESTRICT")
-    connection.exec_driver_sql(
-        f"DROP FUNCTION IF EXISTS {namespace}.reject_append_only_mutation(), "
-        f"{namespace}.protect_banquet_allocation_update() RESTRICT"
+    functions = (
+        "reject_append_only_mutation",
+        "protect_banquet_allocation_update",
+        "protect_banquet_booking_update",
+        "check_banquet_booking_allocation",
     )
+    targets = ", ".join(f"{namespace}.{function}()" for function in functions)
+    connection.exec_driver_sql(f"DROP FUNCTION IF EXISTS {targets} RESTRICT")
     connection.execute(DropSchema(schema))
 
 

@@ -104,6 +104,21 @@ class Permission(StrEnum):
     BANQUET_MAINTENANCE_READ = "banquet.maintenance.read"
     BANQUET_MAINTENANCE_MANAGE = "banquet.maintenance.manage"
     BANQUET_ALLOCATION_HISTORY_READ = "banquet.allocation_history.read"
+    BANQUET_CUSTOMERS_READ = "banquet.customers.read"
+    BANQUET_CUSTOMERS_CREATE = "banquet.customers.create"
+    BANQUET_CUSTOMERS_UPDATE = "banquet.customers.update"
+    BANQUET_CUSTOMERS_CONTACTS_READ = "banquet.customers.contacts.read"
+    BANQUET_BOOKINGS_READ = "banquet.bookings.read"
+    BANQUET_BOOKINGS_CREATE = "banquet.bookings.create"
+    BANQUET_BOOKINGS_UPDATE = "banquet.bookings.update"
+    BANQUET_BOOKINGS_CONFIRM = "banquet.bookings.confirm"
+    BANQUET_BOOKINGS_RESCHEDULE = "banquet.bookings.reschedule"
+    BANQUET_BOOKINGS_CHANGE_HALL = "banquet.bookings.change_hall"
+    BANQUET_BOOKINGS_EXTEND = "banquet.bookings.extend"
+    BANQUET_BOOKINGS_CANCEL = "banquet.bookings.cancel"
+    BANQUET_EVENTS_START = "banquet.events.start"
+    BANQUET_EVENTS_COMPLETE = "banquet.events.complete"
+    BANQUET_BOOKINGS_HISTORY_READ = "banquet.bookings.history.read"
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,11 +277,45 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
         "View authorized banquet scheduling history.",
         True,
     ),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_READ, "Read banquet customer summaries.", True),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_CREATE, "Register banquet customers.", True),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_UPDATE, "Update banquet customer profiles.", True),
+    PermissionMeta(
+        Permission.BANQUET_CUSTOMERS_CONTACTS_READ,
+        "Read and search protected banquet contacts.",
+        True,
+    ),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_READ, "Read banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CREATE, "Create banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_UPDATE, "Amend banquet event details.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CONFIRM, "Confirm banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_RESCHEDULE, "Reschedule banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_BOOKINGS_CHANGE_HALL, "Change the hall on a pre-event booking.", True
+    ),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_EXTEND, "Extend banquet events.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CANCEL, "Cancel pre-event banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_EVENTS_START, "Record actual banquet event commencement.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_EVENTS_COMPLETE, "Record actual banquet event completion.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_BOOKINGS_HISTORY_READ, "Read protected banquet booking history.", True
+    ),
 )
 
 
 _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
     {
+        Permission.BANQUET_CUSTOMERS_READ,
+        Permission.BANQUET_CUSTOMERS_CREATE,
+        Permission.BANQUET_CUSTOMERS_UPDATE,
+        Permission.BANQUET_BOOKINGS_READ,
+        Permission.BANQUET_BOOKINGS_CREATE,
+        Permission.BANQUET_EVENTS_START,
+        Permission.BANQUET_EVENTS_COMPLETE,
         Permission.BANQUET_AVAILABILITY_READ,
         Permission.BANQUET_ALLOCATIONS_READ,
         Permission.BANQUET_HALLS_READ,
@@ -304,6 +353,14 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
 
 _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
     {
+        Permission.BANQUET_CUSTOMERS_CONTACTS_READ,
+        Permission.BANQUET_BOOKINGS_UPDATE,
+        Permission.BANQUET_BOOKINGS_CONFIRM,
+        Permission.BANQUET_BOOKINGS_RESCHEDULE,
+        Permission.BANQUET_BOOKINGS_CHANGE_HALL,
+        Permission.BANQUET_BOOKINGS_EXTEND,
+        Permission.BANQUET_BOOKINGS_CANCEL,
+        Permission.BANQUET_BOOKINGS_HISTORY_READ,
         Permission.BANQUET_HISTORY_READ,
         Permission.BANQUET_MAINTENANCE_READ,
         Permission.BANQUET_ALLOCATION_HISTORY_READ,

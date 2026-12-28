@@ -97,6 +97,8 @@ For the V1.1 dependency sequence and ordinary-schema recovery procedure, see the
 
 See the [B03 scheduling migration](banquet-scheduling.md#migration-and-verification) for extension privileges and the 0011 recovery procedure.
 
+See the [B04 booking migration](banquet-booking.md#migration-and-verification) for booking and occupancy constraints and the 0012 verification procedure.
+
 ## 8. Real PostgreSQL integration tests
 
 ```bash

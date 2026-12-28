@@ -139,6 +139,7 @@ class BanquetHallLayout(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttribut
 class BanquetHallRate(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributionMixin):
     __tablename__ = "banquet_hall_rates"
     __table_args__ = (
+        UniqueConstraint("id", "hotel_id", name="uq_banquet_rates_id_hotel"),
         ForeignKeyConstraint(
             ["hall_id", "hotel_id"],
             ["banquet_halls.id", "banquet_halls.hotel_id"],
@@ -189,6 +190,7 @@ class BanquetHallRate(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributio
 class EventType(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributionMixin):
     __tablename__ = "event_types"
     __table_args__ = (
+        UniqueConstraint("id", "hotel_id", name="uq_event_types_id_hotel"),
         UniqueConstraint("hotel_id", "code", name="uq_event_types_hotel_code"),
         CheckConstraint("code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'", name="code_format"),
         CheckConstraint("length(btrim(name)) > 0", name="name_required"),

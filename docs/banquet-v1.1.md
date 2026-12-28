@@ -94,7 +94,7 @@ A booking can retain earlier allocations for history. A maintenance allocation h
 1. B01 assesses the baseline and establishes domain design and dependencies.
 2. B02 provides hall, layout, rate, and event type configuration, permissions, history and additive migrations.
 3. B03 implements dated maintenance, effective intervals, availability and exclusion constraints. [B03 scheduling and B04 integration](banquet-scheduling.md)
-4. B04 implements customer integration, reservation and event lifecycle, and agreed-rate snapshots.
+4. B04 implements customer integration, reservation and event lifecycle, and agreed-rate snapshots. [B04 booking report](banquet-booking.md)
 5. B05 implements banquet receipts, adjustments, balances and settlement reporting.
 6. Deliver the approved calendar and banquet reporting scope, then verify the V1.1 extension independently before resuming Phase 12.
 

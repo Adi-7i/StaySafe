@@ -50,6 +50,9 @@ class BanquetReservation(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttribu
 class BanquetAllocation(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributionMixin):
     __tablename__ = "banquet_allocations"
     __table_args__ = (
+        UniqueConstraint(
+            "id", "reservation_id", "hall_id", name="uq_banquet_allocation_owner_hall"
+        ),
         ForeignKeyConstraint(
             ["hall_id", "hotel_id"],
             ["banquet_halls.id", "banquet_halls.hotel_id"],

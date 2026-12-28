@@ -77,7 +77,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
         ).scalar_one_or_none()
         assert ext == "btree_gist"
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0011_banquet_scheduling"
+            "0012_banquet_bookings"
         )
         assert "public" not in conn.scalar(text("SELECT current_schemas(true)"))
         guards = conn.execute(
@@ -397,6 +397,7 @@ def test_runtime_cannot_modify_shared_schema_when_separate_role_is_available(
         "DELETE FROM audit_logs",
         "DELETE FROM banquet_halls",
         "DELETE FROM banquet_allocations",
+        "DELETE FROM banquet_bookings",
     ):
         with postgres_schema.runtime.connect() as conn, pytest.raises(ProgrammingError) as denial:
             conn.execute(text(statement))

@@ -7,6 +7,7 @@ from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from stayeasy.core.pagination import PageParams, PageResponse
+from stayeasy.core.time import utc_now
 from stayeasy.modules.audit.service import list_audit_logs
 from stayeasy.modules.banquet.allocation_models import AllocationCategory, BanquetAllocation
 from stayeasy.modules.banquet.allocation_schemas import (
@@ -25,6 +26,7 @@ from stayeasy.modules.banquet.allocations import (
     maintenance_response,
 )
 from stayeasy.modules.banquet.models import BanquetHall, BanquetHallLayout, HallCondition
+from stayeasy.modules.banquet.occupancy import physical_overlap
 from stayeasy.modules.banquet.scheduling import build_schedule
 from stayeasy.modules.banquet.service import get_hall
 from stayeasy.modules.hotel.service import get_hotel
@@ -62,7 +64,12 @@ def search_availability(db: Session, filters: AvailabilityQuery) -> Availability
             (BanquetHallLayout.hall_id == BanquetHall.id)
             & (func.lower(BanquetHallLayout.name) == func.lower(filters.layout_name)),
         )
-        .where(BanquetHall.hotel_id == hotel.id, BanquetHall.is_active.is_(True), ~overlaps)
+        .where(
+            BanquetHall.hotel_id == hotel.id,
+            BanquetHall.is_active.is_(True),
+            ~overlaps,
+            ~physical_overlap(BanquetHall.id, window, utc_now()),
+        )
     )
     if filters.hall_id is not None:
         query = query.where(BanquetHall.id == filters.hall_id)

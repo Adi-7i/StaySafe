@@ -7,6 +7,7 @@ from stayeasy.core.schemas import COMMON_ERROR_RESPONSES
 from stayeasy.modules.accounts.router import router as accounts_router
 from stayeasy.modules.audit.router import router as audit_router
 from stayeasy.modules.availability.router import router as availability_router
+from stayeasy.modules.banquet.booking_router import router as banquet_booking_router
 from stayeasy.modules.banquet.router import router as banquet_router
 from stayeasy.modules.banquet.scheduling_router import router as scheduling_router
 from stayeasy.modules.bookings.router import router as bookings_router
@@ -36,3 +37,4 @@ api_v1_router.include_router(payments_router, dependencies=_protected)
 api_v1_router.include_router(reports_router, dependencies=_protected)
 api_v1_router.include_router(banquet_router, dependencies=_protected)
 api_v1_router.include_router(scheduling_router, dependencies=_protected)
+api_v1_router.include_router(banquet_booking_router, dependencies=_protected)
