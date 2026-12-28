@@ -74,6 +74,22 @@ class IdempotencyConflictError(ConflictError):
     code = "idempotency_key_reused"
 
 
+class TooManyRequestsError(StayEasyError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "too_many_requests"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_seconds: int | None = None,
+        code: str | None = None,
+        details: Any | None = None,
+    ) -> None:
+        super().__init__(message, code=code, details=details)
+        self.retry_after_seconds = retry_after_seconds
+
+
 class DatabaseUnavailableError(StayEasyError):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     code = "database_unavailable"
@@ -86,12 +102,13 @@ def _error_response(
     message: str,
     details: Any | None = None,
     headers: dict[str, str] | None = None,
+    correlation_id: str | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "error": {
             "code": code,
             "message": message,
-            "correlation_id": correlation_id_var.get(),
+            "correlation_id": correlation_id or correlation_id_var.get(),
         }
     }
     if details is not None:
@@ -110,12 +127,25 @@ def _extract_pg_sqlstate(exc: BaseException) -> str | None:
     return None
 
 
+def _extract_pg_constraint_name(exc: BaseException) -> str | None:
+    orig = getattr(exc, "orig", None)
+    diag = getattr(orig, "diag", None)
+    name = getattr(diag, "constraint_name", None)
+    if isinstance(name, str) and name:
+        return name
+    return None
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach safe, uniform exception handlers to the FastAPI application."""
 
     @app.exception_handler(StayEasyError)
     async def handle_stayeasy_error(_request: Request, exc: StayEasyError) -> JSONResponse:
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        headers: dict[str, str] | None = None
+        if exc.status_code == 401:
+            headers = {"WWW-Authenticate": "Bearer"}
+        elif isinstance(exc, TooManyRequestsError) and exc.retry_after_seconds is not None:
+            headers = {"Retry-After": str(max(1, exc.retry_after_seconds))}
         return _error_response(
             status_code=exc.status_code,
             code=exc.code,
@@ -149,6 +179,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             code=f"http_{exc.status_code}",
             message=str(exc.detail) if exc.detail else "Request failed.",
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(IntegrityError)
@@ -165,6 +196,19 @@ def register_exception_handlers(app: FastAPI) -> None:
                 message="The requested room is already allocated for overlapping dates.",
             )
         if sqlstate == "23505":
+            cname = _extract_pg_constraint_name(exc)
+            if cname == "uq_stay_room_assignments_active_room":
+                return _error_response(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="room_currently_occupied",
+                    message="The selected room is already occupied by an active stay.",
+                )
+            if cname in ("uq_stay_room_assignments_active_stay", "uq_stays_booking_id"):
+                return _error_response(
+                    status_code=status.HTTP_409_CONFLICT,
+                    code="stay_already_active",
+                    message="This reservation already has an active stay or room assignment.",
+                )
             return _error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code="duplicate_record",
@@ -243,13 +287,20 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(Exception)
-    async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
-        logger.error(
-            "unhandled_exception",
-            extra={"event": "unhandled_exception", "error_type": type(exc).__name__},
-        )
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        correlation_id = getattr(request.state, "correlation_id", None)
+        token = correlation_id_var.set(correlation_id)
+        try:
+            logger.error(
+                "unhandled_exception",
+                extra={"event": "unhandled_exception", "error_type": type(exc).__name__},
+            )
+        finally:
+            correlation_id_var.reset(token)
         return _error_response(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             code="internal_error",
             message="An unexpected internal error occurred.",
+            correlation_id=correlation_id,
+            headers={"X-Correlation-ID": correlation_id} if correlation_id else None,
         )

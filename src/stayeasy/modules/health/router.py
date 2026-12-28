@@ -4,15 +4,11 @@ from fastapi import APIRouter, Depends, Response, status
 
 from stayeasy import __version__
 from stayeasy.core.config import Settings, get_settings
-from stayeasy.core.database import DatabaseManager, db_manager
+from stayeasy.core.database import DatabaseManager
+from stayeasy.core.database import get_db_manager as get_db_manager
 from stayeasy.modules.health.schemas import LivenessResponse, ReadinessResponse
 
 router = APIRouter(prefix="/health", tags=["Health"])
-
-
-def get_db_manager() -> DatabaseManager:
-    """Return the active DatabaseManager (overridable in tests)."""
-    return db_manager
 
 
 @router.get("/live", response_model=LivenessResponse, summary="Liveness check")

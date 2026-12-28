@@ -4,6 +4,12 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 
 - Architecture guide: [docs/architecture.md](docs/architecture.md)
 - Database engineering guide: [docs/database.md](docs/database.md)
+- Authentication, RBAC & Staff guide: [docs/authentication.md](docs/authentication.md)
+- Property & Room Management guide: [docs/property_and_rooms.md](docs/property_and_rooms.md)
+- Guest Management guide: [docs/guests.md](docs/guests.md)
+- Reservation & Availability Engine guide: [docs/reservations.md](docs/reservations.md)
+- Check-in, Stay & Check-out Lifecycle guide: [docs/stays.md](docs/stays.md)
+- Payment Management guide: [docs/payments.md](docs/payments.md)
 
 ## Technology Stack
 
@@ -36,7 +42,6 @@ uv run alembic upgrade head --sql
 
 # Apply migrations explicitly once DB is authorized & bootstrapped
 uv run alembic upgrade head
-uv run alembic -x target=test upgrade head
 
 # Run API locally (liveness works without PostgreSQL)
 uv run uvicorn stayeasy.main:app --reload
@@ -46,7 +51,7 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy .
 uv run pytest
-uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'stayeasy_test'
+uv run pytest -m postgres   # Uses STAYEASY_DATABASE_URL from .env in isolated schemas
 ```
 
 ## Health, Versioning & OpenAPI
@@ -57,15 +62,16 @@ uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'sta
 
 ## Security & Database Separation Highlights
 
-- Distinct env URLs: `STAYEASY_DATABASE_BOOTSTRAP_URL`, `STAYEASY_DATABASE_URL`, `STAYEASY_DATABASE_MIGRATION_URL`, `STAYEASY_TEST_DATABASE_URL`, `STAYEASY_TEST_DATABASE_MIGRATION_URL`.
-- Bootstrap URL is forbidden in `production`; dev and test URLs are validated to target distinct databases; TLS is enforced in `production`.
+- The application uses `STAYEASY_DATABASE_URL`. Ordinary application migrations use `STAYEASY_DATABASE_MIGRATION_URL`. PostgreSQL integration tests reuse the application URL from `.env` and run migrations in their own schemas.
+- Bootstrap URL is forbidden in `production`; TLS is enforced in `production`.
 - SQLAlchemy runs with `hide_parameters=True`, `pool_pre_ping=True`, `pool_recycle=1800`, `connect_timeout=5`, and `statement_timeout=3000ms`.
 - All DB passwords/URLs are stored as `SecretStr` and proactively redacted from logs and error envelopes.
 
-## Current Status & Blockers
+## Phase 11 validation
 
-- **Implemented & unit/HTTP verified:** Phase 01 domain foundation, Phase 02 core architecture, and Phase 03 database engineering code (config validation, pooling, `unit_of_work`, idempotent bootstrap script, test DB identity guard, single-property `hotel_id` FKs, sanitized DB error mapping, Alembic migration `0001`, PostgreSQL integration test suite).
-- **Blocked (requires local `.env` configuration):** Creating `stayeasy` and `stayeasy_test` on the user's VPS, configuring least-privilege roles, applying Alembic migrations live, and executing `pytest -m postgres`.
-- **Deferred:** Git initialization and pre-commit hook installation.
-- **Out of scope:** Billing, GST invoices, extra services, frontend/desktop apps, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, production deployment.
-# StaySafe
+Phases 01–10 provide the backend modules and APIs. The independent Phase 11 report records which behaviors were verified, which defects were remediated, and the remaining release gates.
+
+- [Phase 11 final validation](docs/phase11-final-validation.md)
+- [Dashboard, search and reporting](docs/dashboard_and_reporting.md)
+
+PostgreSQL tests use the existing `STAYEASY_DATABASE_URL` from `.env`. The account needs `CREATE` on the connected database so pytest can create disposable schemas. The database must already have `btree_gist`. See the [database guide](docs/database.md) for the isolation checks and test commands.

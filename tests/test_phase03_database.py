@@ -88,6 +88,15 @@ def test_production_database_security_rules() -> None:
             database_url=SecretStr("postgresql+psycopg://u:p@h:5432/stayeasy"),
         )
 
+    with pytest.raises(ValidationError, match="sslmode=verify-full"):
+        Settings(
+            _env_file=None,
+            env="production",
+            allowed_hosts="api.example.com",
+            database_url=SecretStr("postgresql+psycopg://u:p@h:5432/stayeasy?sslmode=require"),
+            db_sslmode="verify-full",
+        )
+
     # TLS via db_sslmode satisfies production requirement
     ok = Settings(
         _env_file=None,
@@ -178,6 +187,12 @@ def test_engine_pooling_and_hide_parameters() -> None:
     )
     assert connect_args["sslmode"] == "require"
     assert "statement_timeout=2500" in str(connect_args["options"])
+    verify_args = build_postgres_connect_args(
+        f"{url}?sslmode=verify-full&gssencmode=prefer",
+        connect_timeout=5,
+        statement_timeout_ms=2500,
+    )
+    assert verify_args["gssencmode"] == "disable"
 
     with patch("stayeasy.core.database.create_engine") as mock_create:
         create_stayeasy_engine(url, cfg)

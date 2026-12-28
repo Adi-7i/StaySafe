@@ -1,0 +1,180 @@
+"""Independent regressions for configuration, HTTP failures and money boundaries."""
+
+import io
+import logging
+import uuid
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi import Depends
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+from tests.conftest import make_actor, override_db_dependency
+
+from stayeasy.api.deps import get_current_actor
+from stayeasy.core.config import Settings
+from stayeasy.core.constants import OperationalState, StaffRole
+from stayeasy.core.database import DatabaseManager, get_db
+from stayeasy.core.exceptions import BadRequestError, ForbiddenError
+from stayeasy.core.logging import RedactingTextFormatter
+from stayeasy.main import create_app
+from stayeasy.modules.accounts.permissions import Permission
+from stayeasy.modules.accounts.schemas import StaffUserUpdate
+from stayeasy.modules.accounts.service import update_staff_user
+from stayeasy.modules.bookings.rules import compute_expected_stay_amount
+from stayeasy.modules.dashboard.service import get_dashboard_overview
+from stayeasy.modules.hotel.models import Room
+from stayeasy.modules.payments.schemas import PaymentEntryCreate
+
+
+def test_unhandled_error_preserves_correlation_id(test_settings: Settings) -> None:
+    app = create_app(test_settings)
+
+    @app.get("/_test/unexpected")
+    def fail() -> None:
+        raise RuntimeError("fixture-only private detail")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get("/_test/unexpected", headers={"X-Correlation-ID": "audit-11"})
+    assert response.status_code == 500
+    assert response.headers["X-Correlation-ID"] == "audit-11"
+    assert response.json()["error"]["correlation_id"] == "audit-11"
+    assert "fixture-only private detail" not in response.text
+
+
+def test_request_session_uses_application_database_manager(test_settings: Settings) -> None:
+    manager = DatabaseManager(test_settings)
+    expected_session = Session()
+    app = create_app(test_settings, database_manager=manager)
+
+    @app.get("/_test/session")
+    def session_identity(session: Session = Depends(get_db)) -> dict[str, bool]:
+        return {"same": session is expected_session}
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(manager, "get_session_factory", lambda: lambda: expected_session)
+        with TestClient(app) as client:
+            response = client.get("/_test/session")
+    assert response.status_code == 200
+    assert response.json() == {"same": True}
+
+
+@pytest.mark.parametrize("value", ["10000000000.00", "1e1000"])
+def test_payment_rejects_numbers_outside_database_precision(value: str) -> None:
+    with pytest.raises(ValidationError):
+        PaymentEntryCreate.model_validate({"method": "cash", "amount": value})
+
+
+def test_payment_accepts_exact_upper_bound() -> None:
+    payment = PaymentEntryCreate.model_validate({"method": "cash", "amount": "9999999999.99"})
+    assert payment.amount == Decimal("9999999999.99")
+
+
+def test_offline_upgrade_emits_all_revisions_and_rbac_backfill() -> None:
+    output = io.StringIO()
+    config = Config("alembic.ini", output_buffer=output)
+    command.upgrade(config, "head", sql=True)
+    ddl = output.getvalue()
+    assert "ex_room_allocations_no_active_overlap" in ddl
+    assert "uq_stay_room_assignments_active_room" in ddl
+    assert "INSERT INTO staff_roles" in ddl
+    assert "reports.collections.read" in ddl
+    assert "0008_phase10_reporting" in ddl
+    assert "0009_phase11_ledger_audit_guard" in ddl
+    assert ddl.count("CREATE TRIGGER protect_append_only_records") == 3
+    assert ddl.rstrip().endswith("COMMIT;")
+
+
+def test_computed_accommodation_charge_must_fit_storage() -> None:
+    with pytest.raises(BadRequestError) as exc:
+        compute_expected_stay_amount(
+            nightly_rate=Decimal("5000000000.00"),
+            check_in_date=date(2027, 1, 1),
+            check_out_date=date(2027, 1, 3),
+        )
+    assert exc.value.code == "money_out_of_range"
+
+
+def test_occupancy_report_requires_its_granular_permission(test_settings: Settings) -> None:
+    app = create_app(test_settings)
+    app.dependency_overrides[get_db] = override_db_dependency
+    app.dependency_overrides[get_current_actor] = lambda: make_actor(
+        StaffRole.MANAGER, denied_permissions={Permission.REPORTS_OCCUPANCY_READ}
+    )
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/reports/occupancy",
+            params={"from_date": "2027-01-01", "to_date": "2027-01-02"},
+        )
+    assert response.status_code == 403
+    assert response.json()["error"]["details"]["missing_permissions"] == ["reports.occupancy.read"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [StaffUserUpdate(role=StaffRole.MANAGER), StaffUserUpdate(is_active=False)],
+)
+def test_staff_profile_updates_require_mutation_specific_permission(
+    change: StaffUserUpdate,
+) -> None:
+    actor = make_actor(StaffRole.RECEPTIONIST, extra_permissions={Permission.STAFF_UPDATE})
+    with Session() as session, pytest.raises(ForbiddenError):
+        update_staff_user(session, user_id=uuid.uuid4(), payload=change, actor=actor)
+
+
+def test_plain_log_formatter_redacts_credential_text() -> None:
+    formatter = RedactingTextFormatter("%(message)s")
+    record = logging.LogRecord("audit", logging.INFO, "", 0, "token=synthetic-value", (), None)
+    assert formatter.format(record) == "token=[REDACTED]"
+
+
+def test_guest_booking_history_requires_dedicated_permission(test_settings: Settings) -> None:
+    app = create_app(test_settings)
+    app.dependency_overrides[get_db] = override_db_dependency
+    app.dependency_overrides[get_current_actor] = lambda: make_actor(StaffRole.RECEPTIONIST)
+    with TestClient(app) as client:
+        response = client.get(f"/api/v1/guests/{uuid.uuid4()}/bookings")
+    assert response.status_code == 403
+    assert response.json()["error"]["details"]["missing_permissions"] == ["guests.history.read"]
+
+
+def test_dashboard_room_display_buckets_are_disjoint(test_settings: Settings) -> None:
+    rooms = [
+        Room(id=uuid.uuid4(), is_active=True, operational_state=condition)
+        for condition in (
+            OperationalState.READY,
+            OperationalState.MAINTENANCE,
+            OperationalState.CLEANING,
+            OperationalState.MAINTENANCE,
+            OperationalState.READY,
+        )
+    ]
+    db = MagicMock(spec=Session)
+    db.scalar.return_value = None
+    db.execute.return_value.first.return_value = None
+    db.scalars.side_effect = [
+        SimpleNamespace(all=lambda: rooms),
+        SimpleNamespace(all=lambda: [rooms[0].id]),
+        SimpleNamespace(all=lambda: [rooms[0].id, rooms[1].id]),
+    ]
+    report = get_dashboard_overview(
+        db,
+        settings=test_settings,
+        actor=make_actor(StaffRole.RECEPTIONIST),
+        target_date=date(2027, 1, 1),
+    )
+    assert (
+        report.occupied_rooms,
+        report.reserved_not_occupied_rooms,
+        report.cleaning_rooms,
+        report.maintenance_rooms,
+        report.available_today_rooms,
+    ) == (1, 1, 1, 1, 1)
+    assert report.active_rooms == 5
+    assert report.financial_summary is None

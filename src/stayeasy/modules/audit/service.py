@@ -15,9 +15,14 @@ from stayeasy.modules.audit.models import AuditLog
 
 _SENSITIVE_KEY_FRAGMENTS = (
     "password",
+    "passwd",
     "secret",
     "token",
     "authorization",
+    "cookie",
+    "credential",
+    "database_url",
+    "dsn",
     "api_key",
     "apikey",
     "id_reference",
@@ -33,17 +38,17 @@ def _is_sensitive_key(key: str) -> bool:
 
 
 def _json_safe(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, int, str)):
+    if value is None or isinstance(value, bool | int | str):
         return value
-    if isinstance(value, (Decimal, uuid.UUID)):
+    if isinstance(value, Decimal | uuid.UUID):
         return str(value)
-    if isinstance(value, (datetime, date)):
+    if isinstance(value, datetime | date):
         return value.isoformat()
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, dict):
         return sanitize_audit_payload(value)
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if isinstance(value, list | tuple | set | frozenset):
         return [_json_safe(item) for item in value]
     return str(value)
 

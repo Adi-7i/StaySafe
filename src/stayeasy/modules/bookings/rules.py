@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from stayeasy.core.constants import BookingStatus
 from stayeasy.core.exceptions import ConflictError
-from stayeasy.core.money import quantize_money
+from stayeasy.core.money import stored_money
 from stayeasy.core.time import nights_between
 
 ALLOWED_BOOKING_TRANSITIONS: dict[BookingStatus, frozenset[BookingStatus]] = {
@@ -40,4 +40,4 @@ def compute_expected_stay_amount(
 ) -> Decimal:
     """Compute exact expected stay charge from rate snapshot and night count."""
     nights = nights_between(check_in_date, check_out_date)
-    return quantize_money(nightly_rate * Decimal(nights))
+    return stored_money(nightly_rate * Decimal(nights))

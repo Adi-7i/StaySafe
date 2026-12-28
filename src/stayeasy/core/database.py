@@ -8,6 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
+from fastapi import Request
 from sqlalchemy import DateTime, Engine, Enum, MetaData, Uuid, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
@@ -82,6 +83,9 @@ def build_postgres_connect_args(
     parsed = make_url(url)
     if sslmode and "sslmode" not in parsed.query:
         args["sslmode"] = sslmode
+    if parsed.query.get("sslmode", sslmode) == "verify-full":
+        # libpq otherwise prefers GSS encryption when GSSAPI is available.
+        args["gssencmode"] = "disable"
     return args
 
 
@@ -200,14 +204,19 @@ def unit_of_work(session: Session) -> Iterator[Session]:
         raise
 
 
-def get_db() -> Generator[Session]:
+def get_db_manager(request: Request) -> DatabaseManager:
+    manager: DatabaseManager = request.app.state.db_manager
+    return manager
+
+
+def get_db(request: Request) -> Generator[Session]:
     """FastAPI dependency yielding one synchronous SQLAlchemy session per request.
 
     Services own explicit commit boundaries (directly or via ``unit_of_work``).
     Unhandled exceptions roll back the active transaction before returning the
     connection cleanly to the pool.
     """
-    session = db_manager.get_session_factory()()
+    session = get_db_manager(request).get_session_factory()()
     try:
         yield session
     except Exception:

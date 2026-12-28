@@ -19,9 +19,17 @@ class OperationalState(StrEnum):
     MAINTENANCE = "maintenance"
 
 
+class ClimateType(StrEnum):
+    """Authoritative AC / non-AC classification configured on room types."""
+
+    AC = "ac"
+    NON_AC = "non_ac"
+
+
 class GuestIdType(StrEnum):
     """Supported guest identification document types."""
 
+    AADHAAR = "aadhaar"
     PASSPORT = "passport"
     NATIONAL_ID = "national_id"
     DRIVING_LICENSE = "driving_license"
@@ -29,11 +37,22 @@ class GuestIdType(StrEnum):
     OTHER = "other"
 
 
+class IdVerificationStatus(StrEnum):
+    """Verification state for a guest identification reference."""
+
+    UNVERIFIED = "unverified"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
 class BookingSource(StrEnum):
-    """How a booking originated."""
+    """How a reservation originated."""
 
     ADVANCE = "advance"
+    DIRECT = "direct"
+    PHONE = "phone"
     WALK_IN = "walk_in"
+    OTHER = "other"
 
 
 class BookingStatus(StrEnum):
@@ -63,6 +82,14 @@ class StayStatus(StrEnum):
     COMPLETED = "completed"
 
 
+class StayAssignmentStatus(StrEnum):
+    """Lifecycle states of a physical room assignment within a stay."""
+
+    ACTIVE = "active"
+    TRANSFERRED = "transferred"
+    ENDED = "ended"
+
+
 class PaymentType(StrEnum):
     """Ledger entry direction/kind for payments."""
 
@@ -83,6 +110,28 @@ class PaymentStatus(StrEnum):
     """Payment record status (ledger entries are immutable)."""
 
     RECORDED = "recorded"
+
+
+class PaymentRecordSource(StrEnum):
+    """Provenance of a recorded payment (no external gateway verification in Phase 09)."""
+
+    MANUAL_RECORD = "manual_record"
+
+
+class AdjustmentType(StrEnum):
+    """Kinds of immutable financial adjustments separate from received payments."""
+
+    DISCOUNT = "discount"
+    CHARGE_ADJUSTMENT = "charge_adjustment"
+
+
+class DerivedPaymentStatus(StrEnum):
+    """Payment status derived strictly from authoritative ledger totals."""
+
+    UNPAID = "unpaid"
+    PARTIALLY_PAID = "partially_paid"
+    PAID = "paid"
+    OVERPAID = "overpaid"
 
 
 ACTIVE_ALLOCATION_STATUSES: frozenset[AllocationStatus] = frozenset(
