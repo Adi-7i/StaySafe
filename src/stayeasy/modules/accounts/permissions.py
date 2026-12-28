@@ -87,6 +87,24 @@ class Permission(StrEnum):
     REPORTS_COLLECTIONS_READ = "reports.collections.read"
     REPORTS_OUTSTANDING_READ = "reports.outstanding.read"
 
+    # Banquet configuration (V1.1 B02)
+    BANQUET_HALLS_READ = "banquet.halls.read"
+    BANQUET_HALLS_CREATE = "banquet.halls.create"
+    BANQUET_HALLS_UPDATE = "banquet.halls.update"
+    BANQUET_HALLS_ACTIVATE = "banquet.halls.activate"
+    BANQUET_HALLS_DEACTIVATE = "banquet.halls.deactivate"
+    BANQUET_HALLS_MAINTENANCE_MANAGE = "banquet.halls.maintenance.manage"
+    BANQUET_RATES_READ = "banquet.rates.read"
+    BANQUET_RATES_MANAGE = "banquet.rates.manage"
+    BANQUET_EVENT_TYPES_READ = "banquet.event_types.read"
+    BANQUET_EVENT_TYPES_MANAGE = "banquet.event_types.manage"
+    BANQUET_HISTORY_READ = "banquet.history.read"
+    BANQUET_AVAILABILITY_READ = "banquet.availability.read"
+    BANQUET_ALLOCATIONS_READ = "banquet.allocations.read"
+    BANQUET_MAINTENANCE_READ = "banquet.maintenance.read"
+    BANQUET_MAINTENANCE_MANAGE = "banquet.maintenance.manage"
+    BANQUET_ALLOCATION_HISTORY_READ = "banquet.allocation_history.read"
+
 
 @dataclass(frozen=True, slots=True)
 class PermissionMeta:
@@ -210,11 +228,50 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
         "View outstanding balance financial reports.",
         True,
     ),
+    PermissionMeta(
+        Permission.BANQUET_HALLS_READ, "View banquet halls and layout capacities.", True
+    ),
+    PermissionMeta(Permission.BANQUET_HALLS_CREATE, "Create banquet hall inventory.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_UPDATE, "Configure banquet halls and layouts.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_ACTIVATE, "Activate banquet halls.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_DEACTIVATE, "Deactivate banquet halls.", True),
+    PermissionMeta(
+        Permission.BANQUET_HALLS_MAINTENANCE_MANAGE,
+        "Change current banquet hall operational condition.",
+        True,
+    ),
+    PermissionMeta(Permission.BANQUET_RATES_READ, "View banquet hall rate configuration.", True),
+    PermissionMeta(Permission.BANQUET_RATES_MANAGE, "Configure banquet hall rates.", True),
+    PermissionMeta(Permission.BANQUET_EVENT_TYPES_READ, "View banquet event types.", True),
+    PermissionMeta(Permission.BANQUET_EVENT_TYPES_MANAGE, "Configure banquet event types.", True),
+    PermissionMeta(
+        Permission.BANQUET_HISTORY_READ, "View authorized banquet configuration history.", True
+    ),
+    PermissionMeta(Permission.BANQUET_AVAILABILITY_READ, "Search banquet hall availability.", True),
+    PermissionMeta(
+        Permission.BANQUET_ALLOCATIONS_READ, "View blocked banquet hall intervals.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_MAINTENANCE_READ, "View dated banquet maintenance blocks.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_MAINTENANCE_MANAGE, "Create, change and release dated maintenance.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_ALLOCATION_HISTORY_READ,
+        "View authorized banquet scheduling history.",
+        True,
+    ),
 )
 
 
 _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
     {
+        Permission.BANQUET_AVAILABILITY_READ,
+        Permission.BANQUET_ALLOCATIONS_READ,
+        Permission.BANQUET_HALLS_READ,
+        Permission.BANQUET_RATES_READ,
+        Permission.BANQUET_EVENT_TYPES_READ,
         Permission.ROOMS_READ,
         Permission.ROOMS_STATE_UPDATE,
         Permission.GUESTS_READ,
@@ -247,6 +304,9 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
 
 _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
     {
+        Permission.BANQUET_HISTORY_READ,
+        Permission.BANQUET_MAINTENANCE_READ,
+        Permission.BANQUET_ALLOCATION_HISTORY_READ,
         Permission.STAFF_READ,
         Permission.ROLES_READ,
         Permission.AUDIT_READ,

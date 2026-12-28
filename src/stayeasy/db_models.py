@@ -12,6 +12,13 @@ from stayeasy.modules.accounts.models import (
     StaffUser,
 )
 from stayeasy.modules.audit.models import AuditLog
+from stayeasy.modules.banquet.allocation_models import BanquetAllocation, BanquetReservation
+from stayeasy.modules.banquet.models import (
+    BanquetHall,
+    BanquetHallLayout,
+    BanquetHallRate,
+    EventType,
+)
 from stayeasy.modules.bookings.models import (
     Booking,
     BookingOccupant,
@@ -31,9 +38,15 @@ from stayeasy.modules.payments.models import FinancialAdjustment, IdempotencyRec
 
 __all__ = [
     "AuditLog",
+    "BanquetAllocation",
+    "BanquetHall",
+    "BanquetHallLayout",
+    "BanquetHallRate",
+    "BanquetReservation",
     "Base",
     "Booking",
     "BookingOccupant",
+    "EventType",
     "FinancialAdjustment",
     "Floor",
     "Guest",

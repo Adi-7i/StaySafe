@@ -14,6 +14,7 @@ from alembic.config import Config
 from dotenv import dotenv_values
 from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from stayeasy.core.config import Settings, normalize_psycopg_url
@@ -111,9 +112,31 @@ def _drop_run_schema(
         qualified = ", ".join(f"{namespace}.{quote(name)}" for name in tables)
         connection.exec_driver_sql(f"DROP TABLE {qualified} RESTRICT")
     connection.exec_driver_sql(
-        f"DROP FUNCTION IF EXISTS {namespace}.reject_append_only_mutation() RESTRICT"
+        f"DROP FUNCTION IF EXISTS {namespace}.reject_append_only_mutation(), "
+        f"{namespace}.protect_banquet_allocation_update() RESTRICT"
     )
     connection.execute(DropSchema(schema))
+
+
+def _cleanup_run_schema(engine: Engine, *, database: str, schema: str, schema_oid: int) -> None:
+    for attempt in range(3):
+        try:
+            with engine.begin() as connection:
+                if attempt and not connection.scalar(
+                    text(
+                        "SELECT EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname = :name)"
+                    ),
+                    {"name": schema},
+                ):
+                    # The previous commit may have succeeded before the connection was lost.
+                    return
+                _drop_run_schema(
+                    connection, database=database, schema=schema, schema_oid=schema_oid
+                )
+            return
+        except DBAPIError as exc:
+            if not exc.connection_invalidated or attempt == 2:
+                raise
 
 
 def configure_isolated_engine(
@@ -166,7 +189,7 @@ def isolated_postgres(
             if not connection.scalar(
                 text("SELECT has_database_privilege(current_database(), 'CREATE')")
             ):
-                raise RuntimeError("STAYEASY_DATABASE_URL account needs CREATE on its database.")
+                raise RuntimeError("The configured test schema owner needs CREATE on the database.")
             connection.execute(CreateSchema(schema))
             created_oid = cast(
                 int,
@@ -217,9 +240,8 @@ def isolated_postgres(
         isolated.dispose()
         try:
             if schema_oid is not None:
-                with catalog_engine.begin() as connection:
-                    _drop_run_schema(
-                        connection, database=database, schema=schema, schema_oid=schema_oid
-                    )
+                _cleanup_run_schema(
+                    catalog_engine, database=database, schema=schema, schema_oid=schema_oid
+                )
         finally:
             catalog_engine.dispose()

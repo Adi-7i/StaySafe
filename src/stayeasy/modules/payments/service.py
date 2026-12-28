@@ -36,7 +36,7 @@ from stayeasy.modules.payments.balance import (
     LedgerEntrySummary,
     calculate_balance,
 )
-from stayeasy.modules.payments.idempotency import compute_request_hash, verify_idempotency_match
+from stayeasy.modules.payments.idempotency import compute_request_hash, find_operation_replay
 from stayeasy.modules.payments.models import FinancialAdjustment, IdempotencyRecord, Payment
 from stayeasy.modules.payments.schemas import (
     BookingBalanceResponse,
@@ -72,29 +72,6 @@ def _clean_idempotency_key(raw_key: str | None) -> str | None:
     if len(cleaned) > 128:
         raise BadRequestError("Idempotency-Key must be at most 128 characters.")
     return cleaned
-
-
-def _lookup_idempotency(
-    db: Session,
-    *,
-    scope: str,
-    key: str,
-    request_hash: str,
-) -> IdempotencyRecord | None:
-    existing = db.scalar(
-        select(IdempotencyRecord).where(
-            IdempotencyRecord.scope == scope,
-            IdempotencyRecord.key == key,
-        )
-    )
-    if existing is None:
-        return None
-    verify_idempotency_match(
-        stored_hash=existing.request_hash,
-        incoming_hash=request_hash,
-        key=key,
-    )
-    return existing
 
 
 def _store_idempotency(
@@ -135,7 +112,7 @@ def _execute_idempotent[T](
     key = _clean_idempotency_key(idempotency_key)
     req_hash = compute_request_hash(hash_payload)
     if key is not None:
-        replay = _lookup_idempotency(db, scope=scope, key=key, request_hash=req_hash)
+        replay = find_operation_replay(db, scope=scope, key=key, request_hash=req_hash)
         if replay is not None:
             return replay_factory(replay.response_body), True
     try:
@@ -148,7 +125,7 @@ def _execute_idempotent[T](
             "discount_exceeds_payable",
             "conflict",
         ):
-            replay = _lookup_idempotency(db, scope=scope, key=key, request_hash=req_hash)
+            replay = find_operation_replay(db, scope=scope, key=key, request_hash=req_hash)
             if replay is not None:
                 return replay_factory(replay.response_body), True
         raise
@@ -156,7 +133,7 @@ def _execute_idempotent[T](
         db.rollback()
         sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
         if key is not None and sqlstate == "23505":
-            replay = _lookup_idempotency(db, scope=scope, key=key, request_hash=req_hash)
+            replay = find_operation_replay(db, scope=scope, key=key, request_hash=req_hash)
             if replay is not None:
                 return replay_factory(replay.response_body), True
         raise

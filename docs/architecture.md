@@ -90,3 +90,8 @@ All handled and unhandled errors return:
 - No local PostgreSQL installation, Docker Compose database, or SQLite substitute is used.
 - Migrations (`alembic upgrade head`) are never run automatically on startup and require explicit authorization against the target development/test database.
 - `pytest -m postgres` requires a dedicated test database (`STAYEASY_TEST_DATABASE_URL`) — never production data.
+
+
+## V1.1 banquet configuration
+
+The banquet module owns halls, layouts, rates and event types and shares staff authorization, property configuration, database sessions and audit records. See the [V1.1 architecture and integration report](banquet-v1.1.md).

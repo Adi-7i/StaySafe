@@ -189,7 +189,10 @@ def register_exception_handlers(app: FastAPI) -> None:
             "database_integrity_violation",
             extra={"event": "database_integrity_violation", "sqlstate": sqlstate},
         )
-        if sqlstate == "23P01":
+        if sqlstate == "23P01" and _extract_pg_constraint_name(exc) in (
+            None,
+            "ex_room_allocations_no_active_overlap",
+        ):
             return _error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code="room_allocation_conflict",

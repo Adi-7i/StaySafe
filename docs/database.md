@@ -93,6 +93,10 @@ uv run alembic current
 uv run alembic heads
 ```
 
+For the V1.1 dependency sequence and ordinary-schema recovery procedure, see the [banquet migration guide](banquet-v1.1.md#migration-and-recovery-procedure-for-later-authorization).
+
+See the [B03 scheduling migration](banquet-scheduling.md#migration-and-verification) for extension privileges and the 0011 recovery procedure.
+
 ## 8. Real PostgreSQL integration tests
 
 ```bash
@@ -100,9 +104,9 @@ uv run pytest -m postgres -ra
 uv run pytest -m postgres -k bounded_operational_performance -s
 ```
 
-The fixtures read `STAYEASY_DATABASE_URL` directly from the project’s `.env`. All test sessions and concurrent connections use that URL’s database. The account needs database-level `CREATE` to create a schema it owns. The existing database needs `btree_gist`. The fixtures leave server configuration and account grants untouched.
+The fixtures read `STAYEASY_DATABASE_URL` and `STAYEASY_DATABASE_MIGRATION_URL` directly from the project's `.env`. Both connections must target the same authorized database. When they use separate identities, the migrator creates the disposable schema and grants the runtime access only within it. The schema owner needs database-level `CREATE`, and the database already needs `btree_gist`. The fixtures leave server configuration and ordinary-schema grants outside their scope.
 
-Each test receives a schema named `phase11_<random UUID>`. The pool verifies the database, schema OID, schema owner and active search path before handing out a connection. Its search path contains only the fixture schema, with PostgreSQL’s implicit system catalog. Alembic tracks revisions within that schema and references the existing `btree_gist` UUID operator class by its qualified name. The connectivity case executes the latest revision online after installing the prerequisites as a batch. Other cases render the same revision chain with Alembic and execute it as a transaction-bound batch to reduce network round trips.
+A test or its fixture group receives a schema named `phase11_<random UUID>`. The pool verifies the database, schema OID, schema owner and active search path before handing out a connection. Its search path contains only the fixture schema, with PostgreSQL’s implicit system catalog. Alembic tracks revisions within that schema and references the existing `btree_gist` UUID operator class by its qualified name. The connectivity case executes the latest revision online after installing the prerequisites as a batch. Other cases render the same revision chain with Alembic and execute it as a transaction-bound batch to reduce network round trips.
 
 Cleanup again checks the database and run-owned schema identity. It drops the run’s tables and guard function with `RESTRICT`, then drops that empty schema. An unexpected external dependency makes cleanup fail with an error. Ordinary application tables remain outside the fixture’s search path.
 

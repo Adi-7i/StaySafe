@@ -14,6 +14,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -29,6 +30,7 @@ class Hotel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "hotels"
     __table_args__ = (
         CheckConstraint("singleton_key IS TRUE", name="single_hotel_only"),
+        UniqueConstraint("id", "currency_code", name="uq_hotels_id_currency"),
         CheckConstraint(
             "currency_code ~ '^[A-Z]{3}$'",
             name="hotel_currency_iso3",
@@ -55,7 +57,10 @@ class Floor(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """Hotel floor definition (supports basements, ground floor, and upper levels)."""
 
     __tablename__ = "floors"
-    __table_args__ = (Index("ix_floors_display_order", "display_order", "floor_number"),)
+    __table_args__ = (
+        Index("ix_floors_display_order", "display_order", "floor_number"),
+        UniqueConstraint("id", "hotel_id", name="uq_floors_id_hotel"),
+    )
 
     hotel_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

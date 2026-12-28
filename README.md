@@ -1,7 +1,9 @@
-# StayEasy — Phase 01, 02 & 03 Backend
+# StayEasy Backend
 
 API-first single-hotel modular monolith backend for **StayEasy**, developed by Cynerza Systems Private Limited.
 
+- [V1.1 banquet architecture and implementation report](docs/banquet-v1.1.md)
+- [V1.1 banquet availability and scheduling](docs/banquet-scheduling.md)
 - Architecture guide: [docs/architecture.md](docs/architecture.md)
 - Database engineering guide: [docs/database.md](docs/database.md)
 - Authentication, RBAC & Staff guide: [docs/authentication.md](docs/authentication.md)
@@ -17,9 +19,9 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 - **API Framework:** FastAPI (OpenAPI / Swagger UI at `/docs` outside production)
 - **Validation & Settings:** Pydantic v2 & `pydantic-settings`
 - **ORM / Driver:** Synchronous SQLAlchemy 2.x + `psycopg[binary]` 3.x
-- **Database:** User's self-hosted remote PostgreSQL server (`stayeasy` and `stayeasy_test`; no local/Docker DB or SQLite substitute)
-- **Migrations:** Alembic (manual execution with `stayeasy_migrator`; never runs on startup)
-- **Quality & Testing:** pytest, Ruff, Mypy (`strict = true`), pre-commit config prepared (hooks deferred until Git is initialized)
+- **Database:** Existing self-hosted PostgreSQL database with disposable schemas for integration tests
+- **Migrations:** Alembic (manual execution with the configured migrator)
+- **Quality & Testing:** pytest, Ruff, Mypy (`strict = true`), pre-commit configuration
 
 ## Setup & Commands
 
@@ -29,19 +31,10 @@ uv --version
 python3.13 --version
 uv sync --locked
 
-# Copy placeholders only — NEVER commit .env or paste real credentials in chat
-cp .env.example .env
-chmod 600 .env
-
-# Configure STAYEASY_DATABASE_BOOTSTRAP_URL in local .env, then bootstrap
-# remote databases ('stayeasy' & 'stayeasy_test') and least-privilege roles:
-uv run python scripts/bootstrap_db.py
+# Use the existing .env for the authorized PostgreSQL database.
 
 # Preview offline PostgreSQL DDL
 uv run alembic upgrade head --sql
-
-# Apply migrations explicitly once DB is authorized & bootstrapped
-uv run alembic upgrade head
 
 # Run API locally (liveness works without PostgreSQL)
 uv run uvicorn stayeasy.main:app --reload
@@ -62,7 +55,7 @@ uv run pytest -m postgres   # Uses STAYEASY_DATABASE_URL from .env in isolated s
 
 ## Security & Database Separation Highlights
 
-- The application uses `STAYEASY_DATABASE_URL`. Ordinary application migrations use `STAYEASY_DATABASE_MIGRATION_URL`. PostgreSQL integration tests reuse the application URL from `.env` and run migrations in their own schemas.
+- The application uses `STAYEASY_DATABASE_URL`. Ordinary application migrations use `STAYEASY_DATABASE_MIGRATION_URL`. PostgreSQL integration tests use the same database with disposable schemas and the authorized migration identity when configured separately.
 - Bootstrap URL is forbidden in `production`; TLS is enforced in `production`.
 - SQLAlchemy runs with `hide_parameters=True`, `pool_pre_ping=True`, `pool_recycle=1800`, `connect_timeout=5`, and `statement_timeout=3000ms`.
 - All DB passwords/URLs are stored as `SecretStr` and proactively redacted from logs and error envelopes.
@@ -74,4 +67,4 @@ Phases 01–10 provide the backend modules and APIs. The independent Phase 11 re
 - [Phase 11 final validation](docs/phase11-final-validation.md)
 - [Dashboard, search and reporting](docs/dashboard_and_reporting.md)
 
-PostgreSQL tests use the existing `STAYEASY_DATABASE_URL` from `.env`. The account needs `CREATE` on the connected database so pytest can create disposable schemas. The database must already have `btree_gist`. See the [database guide](docs/database.md) for the isolation checks and test commands.
+PostgreSQL tests use the existing `STAYEASY_DATABASE_URL` from `.env`. The identity that owns the disposable schemas needs `CREATE` on that database. The database must already have `btree_gist`. See the [database guide](docs/database.md) for the isolation checks and test commands.
