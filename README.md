@@ -13,6 +13,7 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 - Reservation & Availability Engine guide: [docs/reservations.md](docs/reservations.md)
 - Check-in, Stay & Check-out Lifecycle guide: [docs/stays.md](docs/stays.md)
 - Payment Management guide: [docs/payments.md](docs/payments.md)
+- Banquet financial architecture and API: [docs/banquet-financials.md](docs/banquet-financials.md)
 
 ## Technology Stack
 

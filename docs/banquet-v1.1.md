@@ -80,13 +80,13 @@ A booking can retain earlier allocations for history. A maintenance allocation h
 | Session boundaries and full-day boundaries | Pending. Define them in property-local time and specify overnight treatment. |
 | Setup and cleanup defaults | Propose configurable defaults with per-booking snapshots. Default quantities and overrides are pending. |
 | Charging for buffers | Pending. Separate the charge interval from the blocking interval. |
-| Provisional blocking and expiry | Propose non-blocking until confirmation. Expiry and confirmation rules are pending. |
+| Provisional blocking and expiry | Non-blocking provisional bookings were approved in B04. Expiry rules remain pending. |
 | Cancellation and rescheduling | Pending notice periods, fees, deadlines and approving roles. |
 | Capacity overrides | Pending whether any override is allowed and by whom. B02 enforces hall limits across layouts. |
 | Maintenance blocking | Propose dated blocks in the authoritative allocation relation. Decide how to handle existing confirmed bookings and current hall condition. |
 | Overnight and multi-day events | Propose support. Confirm pricing and operational handover policies. |
-| Payment due dates and event completion with outstanding balances | Propose separate completion and settlement. Due dates, approvals and receivable workflow are pending. |
-| Discounts, refunds and reversals | Pending permissions, limits, reason requirements and adjustment policies. |
+| Payment due dates and event completion with outstanding balances | Optional agreed dates and separate completion were approved in B05. Broader receivables policy is pending. |
+| Discounts, refunds and reversals | B05 supports authorized fixed discounts, completed refunds against available receipts and whole unrefunded reversals with reasons. See [the B05 policy register](banquet-financials.md#policy-register-and-b06-integration). |
 | Individual and organizational customers | Propose person reuse, organizations with a primary booking contact, and optional alternate contacts. Confirm required contact fields and snapshots. |
 
 ### Roadmap and release gates

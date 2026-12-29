@@ -14,7 +14,7 @@ from stayeasy.core.exceptions import BadRequestError, ConflictError, NotFoundErr
 from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.service import record_audit
-from stayeasy.modules.banquet import allocations, customers
+from stayeasy.modules.banquet import allocations, customers, financials
 from stayeasy.modules.banquet.allocation_models import (
     AllocationCategory,
     BanquetAllocation,
@@ -275,6 +275,11 @@ def update_booking(
     if changes.keys() & {"customer_id", "event_type_id", "rate_id"}:
         _require_state(booking, BookingState.PROVISIONAL)
     if payload.customer_id is not None and "customer_id" in changes:
+        if financials.find_account(db, booking.id) is not None:
+            raise ConflictError(
+                "A booking with financial history retains its original customer.",
+                code="banquet_financial_customer_locked",
+            )
         booking.contact_snapshot = customers.booking_contact(db, payload.customer_id).model_dump(
             mode="json"
         )
@@ -298,13 +303,17 @@ def reschedule(
 ) -> BanquetBooking:
     booking = get_booking(db, booking_id, lock=True)
     _require_state(booking, *_PRE_EVENT)
-    fields = payload.model_dump(exclude_none=True, exclude={"reason"})
+    fields = payload.model_dump(exclude_none=True, exclude={"reason", "financial_change"})
     new_schedule = _schedule(booking, **fields)
     if new_schedule == _schedule(booking):
+        if payload.financial_change is not None:
+            raise BadRequestError("Change the schedule or post the financial entry separately.")
         return booking
     before = _snapshot(booking)
     _amend_schedule(db, booking, new_schedule, actor, reason=payload.reason)
-    return _save(db, booking, actor, "rescheduled", before, reason=payload.reason)
+    _save(db, booking, actor, "rescheduled", before, reason=payload.reason)
+    financials.apply_amendment(db, booking, payload.financial_change, actor)
+    return booking
 
 
 def change_hall(
@@ -342,7 +351,9 @@ def change_hall(
         booking.rate_id = payload.rate_id
     elif rate is not None:
         _agree(booking, rate, actor)
-    return _save(db, booking, actor, "hall_changed", before, reason=payload.reason)
+    _save(db, booking, actor, "hall_changed", before, reason=payload.reason)
+    financials.apply_amendment(db, booking, payload.financial_change, actor)
+    return booking
 
 
 def extend(
@@ -359,7 +370,9 @@ def extend(
     _amend_schedule(
         db, booking, _schedule(booking, end_at=payload.end_at), actor, reason=payload.reason
     )
-    return _save(db, booking, actor, "extended", before, reason=payload.reason)
+    _save(db, booking, actor, "extended", before, reason=payload.reason)
+    financials.apply_amendment(db, booking, payload.financial_change, actor)
+    return booking
 
 
 def _allocation_for_execution(db: Session, booking: BanquetBooking) -> BanquetAllocation:
@@ -444,7 +457,9 @@ def complete_event(
     booking.completed_by_id = actor.user_id
     booking.cleanup_until = max(planned_release, now + timedelta(minutes=booking.cleanup_minutes))
     booking.cleanup_conflicts = _cleanup_conflicts(db, booking, now, booking.cleanup_until)
-    return _save(db, booking, actor, "completed", before, reason=reason)
+    _save(db, booking, actor, "completed", before, reason=reason)
+    financials.audit_lifecycle(db, booking, actor, reason)
+    return booking
 
 
 def cancel_booking(
@@ -461,4 +476,6 @@ def cancel_booking(
     booking.cancelled_at = utc_now()
     booking.cancelled_by_id = actor.user_id
     booking.cancellation_reason = reason
-    return _save(db, booking, actor, "cancelled", before, reason=reason)
+    _save(db, booking, actor, "cancelled", before, reason=reason)
+    financials.audit_lifecycle(db, booking, actor, reason)
+    return booking

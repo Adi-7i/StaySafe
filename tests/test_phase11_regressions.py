@@ -87,7 +87,9 @@ def test_offline_upgrade_emits_all_revisions_and_rbac_backfill() -> None:
     assert "reports.collections.read" in ddl
     assert "0008_phase10_reporting" in ddl
     assert "0009_phase11_ledger_audit_guard" in ddl
-    assert ddl.count("CREATE TRIGGER protect_append_only_records") == 3
+    assert "0013_banquet_financials" in ddl
+    assert "banquet.payments.record" in ddl
+    assert ddl.count("CREATE TRIGGER protect_append_only_records") == 5
     assert ddl.rstrip().endswith("COMMIT;")
 
 

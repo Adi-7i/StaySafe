@@ -354,7 +354,8 @@ def test_banquet_database_constraints_and_permission_seed(banquet: BanquetFixtur
     with banquet.owner.connect() as conn:
         inspector = inspect(conn)
         assert (
-            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0012_banquet_bookings"
+            conn.scalar(text("SELECT version_num FROM alembic_version"))
+            == "0013_banquet_financials"
         )
         for table_name in (
             "banquet_halls",

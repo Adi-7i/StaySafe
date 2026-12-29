@@ -17,6 +17,11 @@ from pydantic import (
 from stayeasy.core.pagination import PageParams
 from stayeasy.modules.banquet.allocation_schemas import ReservationSchedule, ScheduleRequest
 from stayeasy.modules.banquet.booking_models import BookingState, CustomerKind
+from stayeasy.modules.banquet.financial_schemas import (
+    AdditionalChargeRequest,
+    ChargeAdjustmentRequest,
+    Settlement,
+)
 from stayeasy.modules.banquet.models import ChargingBasis
 from stayeasy.modules.banquet.scheduling import (
     BufferMinutes,
@@ -168,6 +173,7 @@ class ConfirmRequest(RequestModel):
 
 
 class RescheduleRequest(ScheduleRequest, ReasonRequest):
+    financial_change: AdditionalChargeRequest | ChargeAdjustmentRequest | None = None
     setup_minutes: BufferMinutes | None = None
     cleanup_minutes: BufferMinutes | None = None
 
@@ -180,6 +186,7 @@ class RescheduleRequest(ScheduleRequest, ReasonRequest):
 
 
 class ChangeHallRequest(ReasonRequest):
+    financial_change: AdditionalChargeRequest | ChargeAdjustmentRequest | None = None
     hall_id: uuid.UUID
     layout_id: uuid.UUID | None
     rate_id: uuid.UUID | None = None
@@ -193,6 +200,7 @@ class ChangeHallRequest(ReasonRequest):
 
 
 class ExtendRequest(ReasonRequest):
+    financial_change: AdditionalChargeRequest | ChargeAdjustmentRequest | None = None
     end_at: OffsetTimestamp
 
     @field_validator("end_at")
@@ -270,7 +278,7 @@ class BookingDetail(BookingSummary):
     updated_at: datetime
     created_by_id: uuid.UUID
     updated_by_id: uuid.UUID
-    financial_settlement: Literal["unknown"] = "unknown"
+    financial_settlement: Settlement = "unknown"
 
 
 class BookingHistoryEntry(BaseModel):

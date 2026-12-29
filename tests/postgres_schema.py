@@ -39,6 +39,8 @@ def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str
     connection.exec_driver_sql(f"GRANT USAGE ON SCHEMA {namespace} TO {role}")
     insert_only = {
         "audit_logs",
+        "banquet_financial_accounts",
+        "banquet_financial_entries",
         "financial_adjustments",
         "idempotency_records",
         "payments",
@@ -116,6 +118,7 @@ def _drop_run_schema(
         "protect_banquet_allocation_update",
         "protect_banquet_booking_update",
         "check_banquet_booking_allocation",
+        "validate_banquet_financial_entry",
     )
     targets = ", ".join(f"{namespace}.{function}()" for function in functions)
     connection.exec_driver_sql(f"DROP FUNCTION IF EXISTS {targets} RESTRICT")

@@ -77,7 +77,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
         ).scalar_one_or_none()
         assert ext == "btree_gist"
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0012_banquet_bookings"
+            "0013_banquet_financials"
         )
         assert "public" not in conn.scalar(text("SELECT current_schemas(true)"))
         guards = conn.execute(
@@ -91,7 +91,14 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
             )
         ).all()
         assert {tuple(row) for row in guards} == {
-            (table, True) for table in ("payments", "financial_adjustments", "audit_logs")
+            (table, True)
+            for table in (
+                "payments",
+                "financial_adjustments",
+                "audit_logs",
+                "banquet_financial_accounts",
+                "banquet_financial_entries",
+            )
         }
 
     tables = set(inspect(migrated_test_engine).get_table_names())

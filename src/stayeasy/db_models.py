@@ -14,6 +14,7 @@ from stayeasy.modules.accounts.models import (
 from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.banquet.allocation_models import BanquetAllocation, BanquetReservation
 from stayeasy.modules.banquet.booking_models import BanquetBooking, BanquetCustomer
+from stayeasy.modules.banquet.financial_models import BanquetFinancialAccount, BanquetFinancialEntry
 from stayeasy.modules.banquet.models import (
     BanquetHall,
     BanquetHallLayout,
@@ -42,6 +43,8 @@ __all__ = [
     "BanquetAllocation",
     "BanquetBooking",
     "BanquetCustomer",
+    "BanquetFinancialAccount",
+    "BanquetFinancialEntry",
     "BanquetHall",
     "BanquetHallLayout",
     "BanquetHallRate",

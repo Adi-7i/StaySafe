@@ -335,7 +335,10 @@ def test_postgresql_rejects_invalid_writes_without_application_validation(
             .where(BanquetAllocation.id == allocation_id)
             .values(category=AllocationCategory.MAINTENANCE),
             text("DELETE FROM banquet_allocations WHERE id = :id").bindparams(id=valid_maintenance),
-            text("TRUNCATE banquet_allocations, banquet_bookings"),
+            text(
+                "TRUNCATE banquet_allocations, banquet_bookings, "
+                "banquet_financial_accounts, banquet_financial_entries"
+            ),
         ):
             with pytest.raises(ProgrammingError) as protected, db.begin_nested():
                 db.execute(statement)

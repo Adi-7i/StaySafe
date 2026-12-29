@@ -16,6 +16,7 @@ from stayeasy.modules.banquet.allocation_models import (
     RESERVATION_AUDIT_TARGET,
 )
 from stayeasy.modules.banquet.booking_models import BOOKING_AUDIT_TARGET, CUSTOMER_AUDIT_TARGET
+from stayeasy.modules.banquet.financial_models import FINANCIAL_AUDIT_TARGET
 from stayeasy.modules.banquet.models import (
     EVENT_TYPE_AUDIT_TARGET,
     HALL_AUDIT_TARGET,
@@ -40,6 +41,14 @@ def get_audit_logs(
     scheduling_history = Permission.BANQUET_ALLOCATION_HISTORY_READ
     intervals = Permission.BANQUET_ALLOCATIONS_READ
     banquet_permissions = (
+        (
+            FINANCIAL_AUDIT_TARGET,
+            (
+                Permission.BANQUET_FINANCIAL_READ,
+                Permission.BANQUET_FINANCIAL_HISTORY_READ,
+                Permission.BANQUET_PAYMENTS_HISTORY_READ,
+            ),
+        ),
         (
             BOOKING_AUDIT_TARGET,
             (Permission.BANQUET_BOOKINGS_READ, Permission.BANQUET_BOOKINGS_HISTORY_READ),

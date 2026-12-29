@@ -119,6 +119,17 @@ class Permission(StrEnum):
     BANQUET_EVENTS_START = "banquet.events.start"
     BANQUET_EVENTS_COMPLETE = "banquet.events.complete"
     BANQUET_BOOKINGS_HISTORY_READ = "banquet.bookings.history.read"
+    BANQUET_FINANCIAL_READ = "banquet.financial.read"
+    BANQUET_FINANCIAL_HISTORY_READ = "banquet.financial.history.read"
+    BANQUET_CHARGES_MANAGE = "banquet.charges.manage"
+    BANQUET_PAYMENTS_RECORD = "banquet.payments.record"
+    BANQUET_PAYMENTS_HISTORY_READ = "banquet.payments.history.read"
+    BANQUET_DISCOUNTS_APPLY = "banquet.discounts.apply"
+    BANQUET_REFUNDS_RECORD = "banquet.refunds.record"
+    BANQUET_PAYMENTS_REVERSE = "banquet.payments.reverse"
+    BANQUET_FINANCIAL_ADJUST = "banquet.financial.adjust"
+    BANQUET_FINANCIAL_DUE_DATE = "banquet.financial.due_date"
+    BANQUET_FINANCIAL_RECONCILE = "banquet.financial.reconcile"
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +315,37 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(
         Permission.BANQUET_BOOKINGS_HISTORY_READ, "Read protected banquet booking history.", True
     ),
+    PermissionMeta(Permission.BANQUET_FINANCIAL_READ, "Read banquet financial balances.", True),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_HISTORY_READ,
+        "Read banquet charge and adjustment history.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.BANQUET_CHARGES_MANAGE, "Post agreed banquet hall and additional charges.", True
+    ),
+    PermissionMeta(Permission.BANQUET_PAYMENTS_RECORD, "Record banquet receipts.", True),
+    PermissionMeta(Permission.BANQUET_PAYMENTS_HISTORY_READ, "Read banquet payment history.", True),
+    PermissionMeta(
+        Permission.BANQUET_DISCOUNTS_APPLY, "Approve and apply fixed banquet discounts.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REFUNDS_RECORD, "Approve and record completed banquet refunds.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_PAYMENTS_REVERSE,
+        "Approve and reverse whole unrefunded banquet receipts.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_ADJUST, "Apply authorized banquet charge adjustments.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_DUE_DATE, "Record agreed banquet payment due dates.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_RECONCILE, "Reconcile banquet financial records.", True
+    ),
 )
 
 
@@ -316,6 +358,9 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.BANQUET_BOOKINGS_CREATE,
         Permission.BANQUET_EVENTS_START,
         Permission.BANQUET_EVENTS_COMPLETE,
+        Permission.BANQUET_FINANCIAL_READ,
+        Permission.BANQUET_PAYMENTS_RECORD,
+        Permission.BANQUET_PAYMENTS_HISTORY_READ,
         Permission.BANQUET_AVAILABILITY_READ,
         Permission.BANQUET_ALLOCATIONS_READ,
         Permission.BANQUET_HALLS_READ,
@@ -361,6 +406,14 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.BANQUET_BOOKINGS_EXTEND,
         Permission.BANQUET_BOOKINGS_CANCEL,
         Permission.BANQUET_BOOKINGS_HISTORY_READ,
+        Permission.BANQUET_FINANCIAL_HISTORY_READ,
+        Permission.BANQUET_CHARGES_MANAGE,
+        Permission.BANQUET_DISCOUNTS_APPLY,
+        Permission.BANQUET_REFUNDS_RECORD,
+        Permission.BANQUET_PAYMENTS_REVERSE,
+        Permission.BANQUET_FINANCIAL_ADJUST,
+        Permission.BANQUET_FINANCIAL_DUE_DATE,
+        Permission.BANQUET_FINANCIAL_RECONCILE,
         Permission.BANQUET_HISTORY_READ,
         Permission.BANQUET_MAINTENANCE_READ,
         Permission.BANQUET_ALLOCATION_HISTORY_READ,

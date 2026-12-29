@@ -12,7 +12,7 @@ from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.service import list_audit_logs
-from stayeasy.modules.banquet import bookings, customers
+from stayeasy.modules.banquet import bookings, customers, financials
 from stayeasy.modules.banquet.booking_models import (
     BOOKING_AUDIT_TARGET,
     BanquetBooking,
@@ -287,8 +287,14 @@ def create_booking(
 
 
 @router.get("/bookings/{booking_id}", summary="Get a banquet booking")
-def get_booking(db: DbSession, _actor: BookingReader, booking_id: uuid.UUID) -> BookingDetail:
-    return BookingDetail.model_validate(bookings.get_booking(db, booking_id))
+def get_booking(db: DbSession, actor: BookingReader, booking_id: uuid.UUID) -> BookingDetail:
+    booking = bookings.get_booking(db, booking_id)
+    result = BookingDetail.model_validate(booking)
+    if actor.has_permission(Permission.BANQUET_FINANCIAL_READ):
+        account = financials.find_account(db, booking.id)
+        if account is not None:
+            result.financial_settlement = financials.balance_for(db, booking, account).settlement
+    return result
 
 
 @router.get("/bookings/{booking_id}/contact", summary="Read the original booking contact")
@@ -354,6 +360,7 @@ def reschedule(
     payload: RescheduleRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
+    financials.authorize_amendment(payload.financial_change, actor)
     return perform_mutation(
         db,
         actor,
@@ -376,6 +383,7 @@ def change_hall(
     payload: ChangeHallRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
+    financials.authorize_amendment(payload.financial_change, actor)
     return perform_mutation(
         db,
         actor,
@@ -396,6 +404,7 @@ def extend(
     payload: ExtendRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
+    financials.authorize_amendment(payload.financial_change, actor)
     return perform_mutation(
         db,
         actor,
