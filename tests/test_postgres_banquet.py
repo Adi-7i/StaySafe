@@ -58,8 +58,8 @@ class BanquetFixture:
         return {"Authorization": f"Bearer {self.tokens[role]}", **extra}
 
 
-@pytest.fixture(scope="module")
-def banquet() -> Iterator[BanquetFixture]:
+@pytest.fixture(scope="module", name="banquet")
+def banquet_fixture() -> Iterator[BanquetFixture]:
     if not APP_DATABASE_URL:
         pytest.skip("STAYEASY_DATABASE_URL is unset in .env.")
     with isolated_postgres(APP_DATABASE_URL, migration_url=MIGRATION_DATABASE_URL) as schemas:

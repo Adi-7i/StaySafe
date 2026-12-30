@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session, aliased
 from tests.conftest import make_actor
 from tests.test_postgres_banquet import BanquetFixture, _body
-from tests.test_postgres_banquet import banquet as banquet
+from tests.test_postgres_banquet import banquet_fixture as banquet_fixture
 
 from stayeasy.core.constants import ClimateType, StaffRole
 from stayeasy.core.database import unit_of_work

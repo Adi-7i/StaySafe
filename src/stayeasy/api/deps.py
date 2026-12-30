@@ -2,7 +2,8 @@
 
 import logging
 from collections.abc import Callable
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, Literal
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,9 +19,18 @@ from stayeasy.modules.audit.service import record_audit
 
 logger = logging.getLogger(__name__)
 
-bearer_scheme = HTTPBearer(auto_error=False)
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    description="Opaque staff session issued by login. Expiry and revocation are checked live.",
+)
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+@dataclass(frozen=True)
+class AccessRequirement:
+    mode: Literal["all_permissions", "any_permission", "any_role"]
+    values: tuple[Permission | StaffRole, ...]
 
 
 def require_bearer_token(
@@ -103,6 +113,7 @@ def require_permissions(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("all_permissions", required)
     return _checker
 
 
@@ -132,6 +143,7 @@ def require_any_permission(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("any_permission", options)
     return _checker
 
 
@@ -160,4 +172,5 @@ def require_roles(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("any_role", allowed_roles)
     return _checker

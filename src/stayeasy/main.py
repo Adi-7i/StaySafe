@@ -10,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import stayeasy.db_models  # noqa: F401
 from stayeasy import __version__
+from stayeasy.api.openapi import install_openapi_contract
 from stayeasy.api.v1.router import api_v1_router
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.database import DatabaseManager, db_manager
@@ -106,6 +107,7 @@ def create_app(
     app.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
     # Preserve root /health/* aliases for backward compatibility and orchestrator probes.
     app.include_router(health_router, include_in_schema=False)
+    install_openapi_contract(app, cfg.api_v1_prefix)
     return app
 
 

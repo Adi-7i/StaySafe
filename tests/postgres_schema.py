@@ -167,7 +167,11 @@ def configure_isolated_engine(
 
 @contextmanager
 def isolated_postgres(
-    url: str, *, migration_url: str | None = None, online_migration: bool = False
+    url: str,
+    *,
+    migration_url: str | None = None,
+    online_migration: bool = False,
+    empty: bool = False,
 ) -> Iterator[SchemaConnections]:
     parsed = make_url(url)
     database = parsed.database
@@ -175,7 +179,7 @@ def isolated_postgres(
         raise RuntimeError("The application URL must identify an unambiguous PostgreSQL database.")
     configured_owner = make_url(migration_url) if migration_url else parsed
     separate = configured_owner.username != parsed.username
-    owner_url = migration_url if separate and migration_url else url
+    owner_url = migration_url if (separate or empty) and migration_url else url
     if (configured_owner.host, configured_owner.port or 5432, configured_owner.database) != (
         parsed.host,
         parsed.port or 5432,
@@ -188,7 +192,7 @@ def isolated_postgres(
     schema = f"phase11_{uuid.uuid4().hex}"
     catalog_engine = make_test_engine(owner_url, search_path="pg_catalog", pool_size=1)
     isolated = make_test_engine(owner_url, search_path=schema)
-    runtime = make_test_engine(url, search_path=schema) if runtime_role else isolated
+    runtime = make_test_engine(url, search_path=schema) if runtime_role and not empty else isolated
     schema_oid: int | None = None
     try:
         with catalog_engine.begin() as connection:
@@ -207,6 +211,9 @@ def isolated_postgres(
             )
         schema_oid = created_oid
         configure_isolated_engine(isolated, database=database, schema=schema, schema_oid=schema_oid)
+        if empty:
+            yield SchemaConnections(owner=isolated, runtime=isolated)
+            return
         with isolated.begin() as connection:
             output = io.StringIO()
             cfg = Config("alembic.ini", output_buffer=output)

@@ -20,6 +20,7 @@ from sqlalchemy import Engine, event, inspect, select, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 from tests.postgres_schema import (
     APP_DATABASE_URL,
     MIGRATION_DATABASE_URL,
@@ -1243,6 +1244,31 @@ def test_bounded_operational_performance(
                 )
             )
 
+    connection_samples: dict[str, list[float]] = {
+        "first_guarded_checkout": [],
+        "warm_guarded_checkout": [],
+        "warm_select_one": [],
+    }
+    engine = postgres_schema.runtime
+    for _ in range(3):
+        engine.dispose()
+        probe_started = perf_counter()
+        with engine.connect():
+            connection_samples["first_guarded_checkout"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+        probe_started = perf_counter()
+        with engine.connect() as connection:
+            connection_samples["warm_guarded_checkout"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+            probe_started = perf_counter()
+            assert connection.scalar(text("SELECT 1")) == 1
+            connection_samples["warm_select_one"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+    assert isinstance(engine.pool, QueuePool) and engine.pool.checkedout() == 0
+
     measurements: dict[str, list[list[float]]] = {}
     statements: list[float] = []
     starts: list[float] = []
@@ -1269,6 +1295,7 @@ def test_bounded_operational_performance(
     try:
         for i in range(3):
             arrival, departure = (day + i * DAY).isoformat(), (day + (i + 1) * DAY).isoformat()
+            sample("auth_session_me", lambda: client.get("auth/me"))
             sample(
                 "availability",
                 partial(
@@ -1341,6 +1368,13 @@ def test_bounded_operational_performance(
                 ],
                 "execution_ms": plan["Execution Time"],
             }
-    result = json.dumps({"measurements_ms_count_dbapi_ms": measurements, "plans": summary})
+    assert engine.pool.checkedout() == 0
+    result = json.dumps(
+        {
+            "measurements_ms_count_dbapi_ms": measurements,
+            "connection_samples_ms": connection_samples,
+            "plans": summary,
+        }
+    )
     record_property("phase11_performance", result)
     print(result)  # noqa: T201

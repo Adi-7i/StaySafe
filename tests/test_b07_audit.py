@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, func, select
 from tests.conftest import make_actor, override_db_dependency
 from tests.test_postgres_banquet import BanquetFixture
-from tests.test_postgres_banquet import banquet as banquet
+from tests.test_postgres_banquet import banquet_fixture as banquet_fixture
 from tests.test_postgres_banquet_booking import _at, _clock, _create, _inventory, _request
 from tests.test_postgres_banquet_financials import _booking_path, _send
 
@@ -204,6 +204,78 @@ def test_concurrent_room_number_creation_preserves_unique_property_inventory(
         assert (
             db.scalar(select(func.count()).select_from(Room).where(Room.room_number == number)) == 1
         )
+
+
+@pytest.mark.postgres
+def test_concurrent_room_and_multiday_banquet_reservations(banquet: BanquetFixture) -> None:
+    inventory = _inventory(banquet)
+    with banquet.factory() as db, unit_of_work(db):
+        room_type = RoomType(
+            hotel_id=banquet.hotel_id,
+            code=f"X{uuid.uuid4().hex[:8]}",
+            name="Synthetic concurrency suite",
+            max_occupancy=2,
+            base_rate=Decimal("110.00"),
+        )
+        guest = Guest(
+            hotel_id=banquet.hotel_id,
+            full_name="Synthetic concurrent guest",
+            normalized_name="synthetic concurrent guest",
+        )
+        db.add_all([room_type, guest])
+        db.flush()
+        room = Room(
+            hotel_id=banquet.hotel_id,
+            floor_id=banquet.floor_id,
+            room_type_id=room_type.id,
+            room_number=f"X{uuid.uuid4().hex[:8]}",
+        )
+        db.add(room)
+        db.flush()
+    first_night = _at(0).astimezone(ZoneInfo("Asia/Kolkata")).date()
+    banquet_request = _request(inventory, 0, 3000, setup_minutes=30, cleanup_minutes=45)
+    engine = banquet.factory.kw["bind"]
+    assert isinstance(engine, Engine)
+    ready = Barrier(2, timeout=45)
+    sessions: dict[str, int] = {}
+
+    def synchronize_inserts(connection: Any, _cur: Any, statement: str, *_args: Any) -> None:
+        for table in ("bookings", "banquet_bookings"):
+            if statement.startswith(f"INSERT INTO {table} "):
+                sessions[table] = connection.connection.driver_connection.info.backend_pid
+                ready.wait()
+
+    event.listen(engine, "before_cursor_execute", synchronize_inserts)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            room_response = pool.submit(
+                banquet.client.post,
+                "reservations",
+                json={
+                    "primary_guest_id": str(guest.id),
+                    "room_id": str(room.id),
+                    "check_in_date": first_night.isoformat(),
+                    "check_out_date": (first_night + timedelta(days=3)).isoformat(),
+                },
+            )
+            hall_response = pool.submit(
+                _send, banquet, "banquet/bookings", banquet_request.model_dump(mode="json")
+            )
+            reserved = room_response.result(timeout=120)
+            booked = hall_response.result(timeout=120)
+    finally:
+        event.remove(engine, "before_cursor_execute", synchronize_inserts)
+    assert reserved.status_code == booked.status_code == 201, (reserved.text, booked.text)
+    assert len(set(sessions.values())) == 2
+    with banquet.factory() as db:
+        booking = db.get(Booking, uuid.UUID(reserved.json()["id"]))
+        hall_booking = db.get(BanquetBooking, uuid.UUID(booked.json()["id"]))
+        assert booking is not None and booking.agreed_nightly_rate == Decimal("110.00")
+        assert hall_booking is not None and hall_booking.status == BookingState.CONFIRMED
+        allocation = db.get(BanquetAllocation, hall_booking.allocation_id)
+        assert allocation is not None
+        assert allocation.effective_range.lower == _at(-30)
+        assert allocation.effective_range.upper == _at(3045)
 
 
 @pytest.mark.postgres

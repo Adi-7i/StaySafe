@@ -9,6 +9,7 @@ from stayeasy.api.deps import CurrentActor, DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import StaffRole
 from stayeasy.core.pagination import PageResponse
+from stayeasy.core.schemas import ErrorResponse
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import (
     AssignRolesRequest,
@@ -59,7 +60,18 @@ def _client_ip(request: Request, settings: Settings) -> str | None:
     return direct_ip
 
 
-@router.post("/auth/login", response_model=LoginResponse, summary="Staff login")
+@router.post(
+    "/auth/login",
+    response_model=LoginResponse,
+    summary="Staff login",
+    responses={
+        429: {
+            "model": ErrorResponse,
+            "description": "Failed login attempts exceeded the retry limit.",
+            "headers": {"Retry-After": {"schema": {"type": "integer", "minimum": 1}}},
+        }
+    },
+)
 def login(
     payload: LoginRequest,
     request: Request,

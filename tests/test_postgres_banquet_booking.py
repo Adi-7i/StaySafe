@@ -14,7 +14,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from tests.test_postgres_banquet import BanquetFixture, _body
-from tests.test_postgres_banquet import banquet as banquet
+from tests.test_postgres_banquet import banquet_fixture as banquet_fixture
 from tests.test_postgres_banquet_scheduling import _assert_no_conflicts, _hall, _staff
 
 from stayeasy.core.constants import StaffRole

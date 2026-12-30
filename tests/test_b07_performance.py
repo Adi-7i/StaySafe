@@ -11,7 +11,7 @@ import pytest
 from httpx import Response
 from sqlalchemy import Engine, event, insert
 from tests.test_postgres_banquet import BanquetFixture, _body
-from tests.test_postgres_banquet import banquet as banquet
+from tests.test_postgres_banquet import banquet_fixture as banquet_fixture
 from tests.test_postgres_banquet_booking import Inventory, _at, _create, _inventory, _request
 from tests.test_postgres_banquet_financials import _booking_path, _payment, _record, _send
 from tests.test_postgres_banquet_scheduling import _staff
