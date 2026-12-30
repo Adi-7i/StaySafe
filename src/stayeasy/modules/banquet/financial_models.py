@@ -162,6 +162,18 @@ class BanquetFinancialEntry(Base, UUIDPrimaryKeyMixin):
             "ELSE payable_before IS NULL AND payable_after IS NULL END",
             name="discount_valid",
         ),
+        Index(
+            "ix_banquet_entries_collection_time",
+            "occurred_at",
+            "id",
+            postgresql_where=text("kind IN ('payment','refund','reversal')"),
+        ),
+        Index(
+            "ix_banquet_entries_collection_time",
+            "occurred_at",
+            "id",
+            postgresql_where=text("kind IN ('payment','refund','reversal')"),
+        ),
         Index("ix_banquet_entries_history", "account_id", "sequence_no"),
         Index("ix_banquet_entries_related", "related_id", "kind"),
         Index(

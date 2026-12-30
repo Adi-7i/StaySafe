@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
+from sqlalchemy import ColumnElement
+
 from stayeasy.core.constants import AdjustmentType, DerivedPaymentStatus, PaymentType
 from stayeasy.core.money import ZERO_MONEY, quantize_money
 
@@ -43,6 +45,18 @@ class BookingBalance:
     total_reversals: Decimal = ZERO_MONEY
     net_received: Decimal = ZERO_MONEY
     payment_status: DerivedPaymentStatus = DerivedPaymentStatus.UNPAID
+
+
+def net_recorded_amount[T: (Decimal, ColumnElement[Decimal])](receipts: T, offsets: T) -> T:
+    return receipts - offsets
+
+
+def payable_after_adjustments[T: (Decimal, ColumnElement[Decimal])](
+    gross: T,
+    discounts: T,
+    adjustments: T,
+) -> T:
+    return gross - discounts + adjustments
 
 
 def derive_payment_status(
@@ -79,7 +93,7 @@ def calculate_balance(
     gross = quantize_money(expected_amount)
     discounts = quantize_money(discounts)
     charge_adjustments = quantize_money(charge_adjustments)
-    net_payable = quantize_money(gross - discounts + charge_adjustments)
+    net_payable = quantize_money(payable_after_adjustments(gross, discounts, charge_adjustments))
 
     receipts = ZERO_MONEY
     refunds = ZERO_MONEY
@@ -97,7 +111,7 @@ def calculate_balance(
     refunds = quantize_money(refunds)
     reversals = quantize_money(reversals)
     combined_offsets = quantize_money(refunds + reversals)
-    net_received = quantize_money(receipts - combined_offsets)
+    net_received = quantize_money(net_recorded_amount(receipts, combined_offsets))
     outstanding = quantize_money(net_payable - net_received)
     status = derive_payment_status(
         net_payable=net_payable,

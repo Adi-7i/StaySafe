@@ -84,6 +84,11 @@ class BanquetHall(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributionMix
             "AND array_position(facilities, '') IS NULL ELSE false END",
             name="facilities_bounded",
         ),
+        CheckConstraint(
+            "operating_open_minute >= 0 AND operating_open_minute < 1440 "
+            "AND operating_duration_minutes BETWEEN 1 AND 1440",
+            name="operating_hours_valid",
+        ),
         Index("ix_banquet_halls_hotel_name_id", "hotel_id", "name", "id"),
         Index("ix_banquet_halls_floor", "floor_id"),
         Index("ix_banquet_halls_hotel_capacity", "hotel_id", "max_capacity"),
@@ -108,6 +113,13 @@ class BanquetHall(Base, UUIDPrimaryKeyMixin, TimestampMixin, StaffAttributionMix
     operational_condition: Mapped[HallCondition] = mapped_column(
         str_enum_type(HallCondition, name="banquet_hall_condition", length=16),
         default=HallCondition.READY,
+    )
+
+    operating_open_minute: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    operating_duration_minutes: Mapped[int] = mapped_column(Integer, server_default=text("1440"))
+    operating_hours_since: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
     )
 
 

@@ -77,7 +77,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
         ).scalar_one_or_none()
         assert ext == "btree_gist"
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0013_banquet_financials"
+            "0014_banquet_reporting"
         )
         assert "public" not in conn.scalar(text("SELECT current_schemas(true)"))
         guards = conn.execute(

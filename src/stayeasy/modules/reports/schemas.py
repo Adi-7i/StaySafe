@@ -36,6 +36,7 @@ class PendingBalanceItem(BaseModel):
 
 
 class DailyReportResponse(BaseModel):
+    currency_code: str
     report_date: date
     timezone: str
     check_ins_count: int
@@ -47,6 +48,7 @@ class DailyReportResponse(BaseModel):
 
 
 class PendingBalancesReportResponse(BaseModel):
+    currency_code: str
     total_outstanding: Decimal
     bookings_count: int
     items: list[PendingBalanceItem]

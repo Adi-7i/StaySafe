@@ -131,6 +131,16 @@ class Permission(StrEnum):
     BANQUET_FINANCIAL_DUE_DATE = "banquet.financial.due_date"
     BANQUET_FINANCIAL_RECONCILE = "banquet.financial.reconcile"
 
+    BANQUET_CALENDAR_READ = "banquet.calendar.read"
+    BANQUET_DASHBOARD_READ = "banquet.dashboard.read"
+    BANQUET_SEARCH_READ = "banquet.search.read"
+    BANQUET_DASHBOARD_FINANCIAL_READ = "banquet.dashboard.financial.read"
+    BANQUET_REPORTS_BOOKINGS_READ = "banquet.reports.bookings.read"
+    BANQUET_REPORTS_UTILISATION_READ = "banquet.reports.utilisation.read"
+    BANQUET_REPORTS_COLLECTIONS_READ = "banquet.reports.collections.read"
+    BANQUET_REPORTS_OUTSTANDING_READ = "banquet.reports.outstanding.read"
+    DASHBOARD_COMBINED_READ = "dashboard.combined.read"
+
 
 @dataclass(frozen=True, slots=True)
 class PermissionMeta:
@@ -346,6 +356,27 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
     PermissionMeta(
         Permission.BANQUET_FINANCIAL_RECONCILE, "Reconcile banquet financial records.", True
     ),
+    PermissionMeta(
+        Permission.BANQUET_CALENDAR_READ, "Read banquet calendar and hall schedules.", True
+    ),
+    PermissionMeta(Permission.BANQUET_DASHBOARD_READ, "Read banquet operational dashboard.", True),
+    PermissionMeta(Permission.BANQUET_SEARCH_READ, "Search banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_DASHBOARD_FINANCIAL_READ, "Read banquet financial dashboard.", True
+    ),
+    PermissionMeta(Permission.BANQUET_REPORTS_BOOKINGS_READ, "Read banquet booking reports.", True),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_UTILISATION_READ, "Read banquet utilisation reports.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_COLLECTIONS_READ, "Read banquet collections reports.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_OUTSTANDING_READ,
+        "Read banquet outstanding balance reports.",
+        True,
+    ),
+    PermissionMeta(Permission.DASHBOARD_COMBINED_READ, "Read the combined hotel dashboard.", True),
 )
 
 
@@ -358,6 +389,8 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
         Permission.BANQUET_BOOKINGS_CREATE,
         Permission.BANQUET_EVENTS_START,
         Permission.BANQUET_EVENTS_COMPLETE,
+        Permission.BANQUET_CALENDAR_READ,
+        Permission.BANQUET_SEARCH_READ,
         Permission.BANQUET_FINANCIAL_READ,
         Permission.BANQUET_PAYMENTS_RECORD,
         Permission.BANQUET_PAYMENTS_HISTORY_READ,
@@ -406,6 +439,12 @@ _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
         Permission.BANQUET_BOOKINGS_EXTEND,
         Permission.BANQUET_BOOKINGS_CANCEL,
         Permission.BANQUET_BOOKINGS_HISTORY_READ,
+        Permission.BANQUET_DASHBOARD_READ,
+        Permission.BANQUET_DASHBOARD_FINANCIAL_READ,
+        Permission.BANQUET_REPORTS_BOOKINGS_READ,
+        Permission.BANQUET_REPORTS_UTILISATION_READ,
+        Permission.BANQUET_REPORTS_COLLECTIONS_READ,
+        Permission.BANQUET_REPORTS_OUTSTANDING_READ,
         Permission.BANQUET_FINANCIAL_HISTORY_READ,
         Permission.BANQUET_CHARGES_MANAGE,
         Permission.BANQUET_DISCOUNTS_APPLY,

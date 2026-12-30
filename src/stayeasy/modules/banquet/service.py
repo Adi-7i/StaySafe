@@ -164,7 +164,14 @@ def create_hall(db: Session, payload: HallCreate, actor: AuthenticatedActor) -> 
         hotel = _property(db, payload.hotel_id)
         _validate_floor(db, hotel.id, payload.floor_id)
         hall = BanquetHall(
-            **payload.model_dump(exclude={"hotel_id"}),
+            **payload.model_dump(
+                exclude={"hotel_id"}
+                | {
+                    name
+                    for name in ("operating_open_minute", "operating_duration_minutes")
+                    if getattr(payload, name) is None
+                }
+            ),
             hotel_id=hotel.id,
             created_by_id=actor.user_id,
             updated_by_id=actor.user_id,
@@ -241,11 +248,19 @@ def update_hall(
                     "Hall capacity is required by an existing blocking reservation.",
                     code="banquet_capacity_in_use",
                 )
+        changes = payload.model_dump(exclude={"reason"}, exclude_unset=True)
+        if _changes(hall, changes).keys() & {"operating_open_minute", "operating_duration_minutes"}:
+            if reservation_blocks_future(db, hall.id):
+                raise ConflictError(
+                    "Resolve existing hall reservations before changing operating hours.",
+                    code="banquet_operating_hours_in_use",
+                )
+            changes["operating_hours_since"] = utc_now()
         return _update_hall(
             db,
             hall,
             actor,
-            requested=payload.model_dump(exclude={"reason"}, exclude_unset=True),
+            requested=changes,
             action="banquet.hall.updated",
             reason=payload.reason,
         )

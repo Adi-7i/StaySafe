@@ -91,6 +91,8 @@ class HallCreate(RequestModel):
     climate_type: ClimateType
     classification: Label | None = None
     facilities: Facilities = Field(default_factory=list)
+    operating_open_minute: Annotated[int, Field(strict=True, ge=0, lt=1440)] | None = None
+    operating_duration_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
 
 
 class HallPatch(ConfigurationPatch):
@@ -106,6 +108,8 @@ class HallPatch(ConfigurationPatch):
     climate_type: ClimateType | None = None
     classification: Label | None = None
     facilities: Facilities | None = None
+    operating_open_minute: Annotated[int, Field(strict=True, ge=0, lt=1440)] | None = None
+    operating_duration_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
 
 
 class ConditionUpdate(ReasonRequest):
@@ -198,6 +202,9 @@ class HallResponse(ConfigurationResponse):
     facilities: list[str]
     is_active: bool
     operational_condition: HallCondition
+    operating_open_minute: int
+    operating_duration_minutes: int
+    operating_hours_since: datetime
 
 
 class LayoutResponse(ConfigurationResponse):

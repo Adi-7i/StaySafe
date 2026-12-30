@@ -33,6 +33,7 @@ from stayeasy.modules.banquet.allocation_schemas import (
 from stayeasy.modules.banquet.booking_models import BanquetBooking, BookingState
 from stayeasy.modules.banquet.models import BanquetHall, BanquetHallLayout, HallCondition
 from stayeasy.modules.banquet.occupancy import ensure_physical_window
+from stayeasy.modules.banquet.operating_hours import MINUTES_PER_DAY, hall_open_for_window
 from stayeasy.modules.banquet.scheduling import Schedule, build_schedule
 from stayeasy.modules.hotel.models import Hotel
 
@@ -95,6 +96,22 @@ def validate_reservation_eligibility(
             "The end of the hall's current maintenance is unknown.",
             code="banquet_maintenance_end_unknown",
         )
+    if hall.operating_duration_minutes < MINUTES_PER_DAY:
+        window = build_schedule(
+            payload.start_at,
+            payload.end_at,
+            payload.setup_minutes,
+            payload.cleanup_minutes,
+        )
+        if not db.scalar(
+            select(hall_open_for_window(window, select(Hotel.timezone).scalar_subquery())).where(
+                BanquetHall.id == hall.id
+            )
+        ):
+            raise ConflictError(
+                "The reservation and its buffers must fit the hall's operating hours.",
+                code="banquet_outside_operating_hours",
+            )
     maximum = hall.max_capacity
     if payload.layout_id is not None:
         capacity = db.scalar(

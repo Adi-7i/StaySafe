@@ -4,11 +4,10 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 
 from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.pagination import PageParams, PageResponse
-from stayeasy.core.time import utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.service import list_audit_logs
@@ -37,8 +36,12 @@ from stayeasy.modules.banquet.booking_schemas import (
     RescheduleRequest,
 )
 from stayeasy.modules.banquet.mutations import IdempotencyKey, perform_mutation
+from stayeasy.modules.banquet.reporting.finance import page_balances
+from stayeasy.modules.banquet.reporting.operations import booking_filters
+from stayeasy.modules.banquet.reporting.schemas import CustomerBookingItem, CustomerHistoryQuery
 from stayeasy.modules.banquet.schemas import ReasonRequest
 from stayeasy.modules.hotel.models import Hotel
+from stayeasy.modules.hotel.service import get_hotel
 
 router = APIRouter(prefix="/banquet", tags=["Banquet bookings and customers"])
 
@@ -161,48 +164,7 @@ def _booking_page(
     query = select(BanquetBooking).where(
         BanquetBooking.hotel_id == select(Hotel.id).scalar_subquery()
     )
-    for column, value in (
-        (BanquetBooking.reference, criteria.reference.upper() if criteria.reference else None),
-        (BanquetBooking.customer_id, customer_id),
-        (BanquetBooking.hall_id, criteria.hall_id),
-        (BanquetBooking.event_type_id, criteria.event_type_id),
-        (BanquetBooking.status, criteria.status),
-        (BanquetBooking.source, criteria.source),
-    ):
-        if value is not None:
-            query = query.where(column == value)
-    if criteria.event_name is not None:
-        query = query.where(
-            BanquetBooking.event_name.icontains(criteria.event_name, autoescape=True)
-        )
-    if criteria.customer_name is not None:
-        query = query.where(
-            or_(
-                BanquetBooking.contact_snapshot["primary"]["name"]
-                .as_string()
-                .icontains(criteria.customer_name, autoescape=True),
-                BanquetBooking.contact_snapshot["organization_name"]
-                .as_string()
-                .icontains(criteria.customer_name, autoescape=True),
-            )
-        )
-    for field, value in (("phone", criteria.phone), ("email", criteria.email)):
-        if value is not None:
-            query = query.where(
-                or_(
-                    BanquetBooking.contact_snapshot["primary"][field].as_string() == value,
-                    BanquetBooking.contact_snapshot["alternate"][field].as_string() == value,
-                )
-            )
-    if criteria.start_at is not None and criteria.end_at is not None:
-        query = query.where(
-            BanquetBooking.start_at < criteria.end_at, BanquetBooking.end_at > criteria.start_at
-        )
-    if criteria.upcoming:
-        query = query.where(
-            BanquetBooking.start_at >= utc_now(),
-            BanquetBooking.status.in_((BookingState.PROVISIONAL, BookingState.CONFIRMED)),
-        )
+    query = query.where(*booking_filters(criteria, customer_id))
     total = (
         db.scalar(
             select(func.count()).select_from(query.with_only_columns(BanquetBooking.id).subquery())
@@ -255,12 +217,28 @@ def list_customer_bookings(
     db: DbSession,
     actor: BookingReader,
     customer_id: uuid.UUID,
-    criteria: BookingFilters,
-) -> PageResponse[BookingSummary]:
+    criteria: Annotated[CustomerHistoryQuery, Query()],
+) -> PageResponse[CustomerBookingItem]:
     _require_customer_read(request, actor, db)
     _authorize_booking_filters(request, actor, db, criteria)
+    if criteria.include_financial:
+        require_permissions(Permission.BANQUET_FINANCIAL_READ)(request, actor, db)
     customers.get_customer(db, customer_id)
-    return _booking_page(db, criteria, customer_id)
+    page = _booking_page(db, criteria, customer_id)
+    balances = (
+        page_balances(db, get_hotel(db), [item.id for item in page.items])
+        if criteria.include_financial and page.items
+        else {}
+    )
+    return PageResponse(
+        items=[
+            CustomerBookingItem(**item.model_dump(), financial=balances.get(item.id))
+            for item in page.items
+        ],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
 
 
 @router.post("/bookings", status_code=201, summary="Create a provisional or confirmed booking")

@@ -27,6 +27,7 @@ from stayeasy.modules.banquet.allocations import (
 )
 from stayeasy.modules.banquet.models import BanquetHall, BanquetHallLayout, HallCondition
 from stayeasy.modules.banquet.occupancy import physical_overlap
+from stayeasy.modules.banquet.operating_hours import hall_open_for_window
 from stayeasy.modules.banquet.scheduling import build_schedule
 from stayeasy.modules.banquet.service import get_hall
 from stayeasy.modules.hotel.service import get_hotel
@@ -67,6 +68,7 @@ def search_availability(db: Session, filters: AvailabilityQuery) -> Availability
         .where(
             BanquetHall.hotel_id == hotel.id,
             BanquetHall.is_active.is_(True),
+            hall_open_for_window(window, hotel.timezone),
             ~overlaps,
             ~physical_overlap(BanquetHall.id, window, utc_now()),
         )
