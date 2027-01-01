@@ -87,6 +87,60 @@ class Permission(StrEnum):
     REPORTS_COLLECTIONS_READ = "reports.collections.read"
     REPORTS_OUTSTANDING_READ = "reports.outstanding.read"
 
+    # Banquet configuration (V1.1 B02)
+    BANQUET_HALLS_READ = "banquet.halls.read"
+    BANQUET_HALLS_CREATE = "banquet.halls.create"
+    BANQUET_HALLS_UPDATE = "banquet.halls.update"
+    BANQUET_HALLS_ACTIVATE = "banquet.halls.activate"
+    BANQUET_HALLS_DEACTIVATE = "banquet.halls.deactivate"
+    BANQUET_HALLS_MAINTENANCE_MANAGE = "banquet.halls.maintenance.manage"
+    BANQUET_RATES_READ = "banquet.rates.read"
+    BANQUET_RATES_MANAGE = "banquet.rates.manage"
+    BANQUET_EVENT_TYPES_READ = "banquet.event_types.read"
+    BANQUET_EVENT_TYPES_MANAGE = "banquet.event_types.manage"
+    BANQUET_HISTORY_READ = "banquet.history.read"
+    BANQUET_AVAILABILITY_READ = "banquet.availability.read"
+    BANQUET_ALLOCATIONS_READ = "banquet.allocations.read"
+    BANQUET_MAINTENANCE_READ = "banquet.maintenance.read"
+    BANQUET_MAINTENANCE_MANAGE = "banquet.maintenance.manage"
+    BANQUET_ALLOCATION_HISTORY_READ = "banquet.allocation_history.read"
+    BANQUET_CUSTOMERS_READ = "banquet.customers.read"
+    BANQUET_CUSTOMERS_CREATE = "banquet.customers.create"
+    BANQUET_CUSTOMERS_UPDATE = "banquet.customers.update"
+    BANQUET_CUSTOMERS_CONTACTS_READ = "banquet.customers.contacts.read"
+    BANQUET_BOOKINGS_READ = "banquet.bookings.read"
+    BANQUET_BOOKINGS_CREATE = "banquet.bookings.create"
+    BANQUET_BOOKINGS_UPDATE = "banquet.bookings.update"
+    BANQUET_BOOKINGS_CONFIRM = "banquet.bookings.confirm"
+    BANQUET_BOOKINGS_RESCHEDULE = "banquet.bookings.reschedule"
+    BANQUET_BOOKINGS_CHANGE_HALL = "banquet.bookings.change_hall"
+    BANQUET_BOOKINGS_EXTEND = "banquet.bookings.extend"
+    BANQUET_BOOKINGS_CANCEL = "banquet.bookings.cancel"
+    BANQUET_EVENTS_START = "banquet.events.start"
+    BANQUET_EVENTS_COMPLETE = "banquet.events.complete"
+    BANQUET_BOOKINGS_HISTORY_READ = "banquet.bookings.history.read"
+    BANQUET_FINANCIAL_READ = "banquet.financial.read"
+    BANQUET_FINANCIAL_HISTORY_READ = "banquet.financial.history.read"
+    BANQUET_CHARGES_MANAGE = "banquet.charges.manage"
+    BANQUET_PAYMENTS_RECORD = "banquet.payments.record"
+    BANQUET_PAYMENTS_HISTORY_READ = "banquet.payments.history.read"
+    BANQUET_DISCOUNTS_APPLY = "banquet.discounts.apply"
+    BANQUET_REFUNDS_RECORD = "banquet.refunds.record"
+    BANQUET_PAYMENTS_REVERSE = "banquet.payments.reverse"
+    BANQUET_FINANCIAL_ADJUST = "banquet.financial.adjust"
+    BANQUET_FINANCIAL_DUE_DATE = "banquet.financial.due_date"
+    BANQUET_FINANCIAL_RECONCILE = "banquet.financial.reconcile"
+
+    BANQUET_CALENDAR_READ = "banquet.calendar.read"
+    BANQUET_DASHBOARD_READ = "banquet.dashboard.read"
+    BANQUET_SEARCH_READ = "banquet.search.read"
+    BANQUET_DASHBOARD_FINANCIAL_READ = "banquet.dashboard.financial.read"
+    BANQUET_REPORTS_BOOKINGS_READ = "banquet.reports.bookings.read"
+    BANQUET_REPORTS_UTILISATION_READ = "banquet.reports.utilisation.read"
+    BANQUET_REPORTS_COLLECTIONS_READ = "banquet.reports.collections.read"
+    BANQUET_REPORTS_OUTSTANDING_READ = "banquet.reports.outstanding.read"
+    DASHBOARD_COMBINED_READ = "dashboard.combined.read"
+
 
 @dataclass(frozen=True, slots=True)
 class PermissionMeta:
@@ -210,11 +264,141 @@ PERMISSION_CATALOG: tuple[PermissionMeta, ...] = (
         "View outstanding balance financial reports.",
         True,
     ),
+    PermissionMeta(
+        Permission.BANQUET_HALLS_READ, "View banquet halls and layout capacities.", True
+    ),
+    PermissionMeta(Permission.BANQUET_HALLS_CREATE, "Create banquet hall inventory.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_UPDATE, "Configure banquet halls and layouts.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_ACTIVATE, "Activate banquet halls.", True),
+    PermissionMeta(Permission.BANQUET_HALLS_DEACTIVATE, "Deactivate banquet halls.", True),
+    PermissionMeta(
+        Permission.BANQUET_HALLS_MAINTENANCE_MANAGE,
+        "Change current banquet hall operational condition.",
+        True,
+    ),
+    PermissionMeta(Permission.BANQUET_RATES_READ, "View banquet hall rate configuration.", True),
+    PermissionMeta(Permission.BANQUET_RATES_MANAGE, "Configure banquet hall rates.", True),
+    PermissionMeta(Permission.BANQUET_EVENT_TYPES_READ, "View banquet event types.", True),
+    PermissionMeta(Permission.BANQUET_EVENT_TYPES_MANAGE, "Configure banquet event types.", True),
+    PermissionMeta(
+        Permission.BANQUET_HISTORY_READ, "View authorized banquet configuration history.", True
+    ),
+    PermissionMeta(Permission.BANQUET_AVAILABILITY_READ, "Search banquet hall availability.", True),
+    PermissionMeta(
+        Permission.BANQUET_ALLOCATIONS_READ, "View blocked banquet hall intervals.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_MAINTENANCE_READ, "View dated banquet maintenance blocks.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_MAINTENANCE_MANAGE, "Create, change and release dated maintenance.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_ALLOCATION_HISTORY_READ,
+        "View authorized banquet scheduling history.",
+        True,
+    ),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_READ, "Read banquet customer summaries.", True),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_CREATE, "Register banquet customers.", True),
+    PermissionMeta(Permission.BANQUET_CUSTOMERS_UPDATE, "Update banquet customer profiles.", True),
+    PermissionMeta(
+        Permission.BANQUET_CUSTOMERS_CONTACTS_READ,
+        "Read and search protected banquet contacts.",
+        True,
+    ),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_READ, "Read banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CREATE, "Create banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_UPDATE, "Amend banquet event details.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CONFIRM, "Confirm banquet bookings.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_RESCHEDULE, "Reschedule banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_BOOKINGS_CHANGE_HALL, "Change the hall on a pre-event booking.", True
+    ),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_EXTEND, "Extend banquet events.", True),
+    PermissionMeta(Permission.BANQUET_BOOKINGS_CANCEL, "Cancel pre-event banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_EVENTS_START, "Record actual banquet event commencement.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_EVENTS_COMPLETE, "Record actual banquet event completion.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_BOOKINGS_HISTORY_READ, "Read protected banquet booking history.", True
+    ),
+    PermissionMeta(Permission.BANQUET_FINANCIAL_READ, "Read banquet financial balances.", True),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_HISTORY_READ,
+        "Read banquet charge and adjustment history.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.BANQUET_CHARGES_MANAGE, "Post agreed banquet hall and additional charges.", True
+    ),
+    PermissionMeta(Permission.BANQUET_PAYMENTS_RECORD, "Record banquet receipts.", True),
+    PermissionMeta(Permission.BANQUET_PAYMENTS_HISTORY_READ, "Read banquet payment history.", True),
+    PermissionMeta(
+        Permission.BANQUET_DISCOUNTS_APPLY, "Approve and apply fixed banquet discounts.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REFUNDS_RECORD, "Approve and record completed banquet refunds.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_PAYMENTS_REVERSE,
+        "Approve and reverse whole unrefunded banquet receipts.",
+        True,
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_ADJUST, "Apply authorized banquet charge adjustments.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_DUE_DATE, "Record agreed banquet payment due dates.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_FINANCIAL_RECONCILE, "Reconcile banquet financial records.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_CALENDAR_READ, "Read banquet calendar and hall schedules.", True
+    ),
+    PermissionMeta(Permission.BANQUET_DASHBOARD_READ, "Read banquet operational dashboard.", True),
+    PermissionMeta(Permission.BANQUET_SEARCH_READ, "Search banquet bookings.", True),
+    PermissionMeta(
+        Permission.BANQUET_DASHBOARD_FINANCIAL_READ, "Read banquet financial dashboard.", True
+    ),
+    PermissionMeta(Permission.BANQUET_REPORTS_BOOKINGS_READ, "Read banquet booking reports.", True),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_UTILISATION_READ, "Read banquet utilisation reports.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_COLLECTIONS_READ, "Read banquet collections reports.", True
+    ),
+    PermissionMeta(
+        Permission.BANQUET_REPORTS_OUTSTANDING_READ,
+        "Read banquet outstanding balance reports.",
+        True,
+    ),
+    PermissionMeta(Permission.DASHBOARD_COMBINED_READ, "Read the combined hotel dashboard.", True),
 )
 
 
 _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
     {
+        Permission.BANQUET_CUSTOMERS_READ,
+        Permission.BANQUET_CUSTOMERS_CREATE,
+        Permission.BANQUET_CUSTOMERS_UPDATE,
+        Permission.BANQUET_BOOKINGS_READ,
+        Permission.BANQUET_BOOKINGS_CREATE,
+        Permission.BANQUET_EVENTS_START,
+        Permission.BANQUET_EVENTS_COMPLETE,
+        Permission.BANQUET_CALENDAR_READ,
+        Permission.BANQUET_SEARCH_READ,
+        Permission.BANQUET_FINANCIAL_READ,
+        Permission.BANQUET_PAYMENTS_RECORD,
+        Permission.BANQUET_PAYMENTS_HISTORY_READ,
+        Permission.BANQUET_AVAILABILITY_READ,
+        Permission.BANQUET_ALLOCATIONS_READ,
+        Permission.BANQUET_HALLS_READ,
+        Permission.BANQUET_RATES_READ,
+        Permission.BANQUET_EVENT_TYPES_READ,
         Permission.ROOMS_READ,
         Permission.ROOMS_STATE_UPDATE,
         Permission.GUESTS_READ,
@@ -247,6 +431,31 @@ _RECEPTIONIST_PERMS: frozenset[Permission] = frozenset(
 
 _MANAGER_PERMS: frozenset[Permission] = _RECEPTIONIST_PERMS | frozenset(
     {
+        Permission.BANQUET_CUSTOMERS_CONTACTS_READ,
+        Permission.BANQUET_BOOKINGS_UPDATE,
+        Permission.BANQUET_BOOKINGS_CONFIRM,
+        Permission.BANQUET_BOOKINGS_RESCHEDULE,
+        Permission.BANQUET_BOOKINGS_CHANGE_HALL,
+        Permission.BANQUET_BOOKINGS_EXTEND,
+        Permission.BANQUET_BOOKINGS_CANCEL,
+        Permission.BANQUET_BOOKINGS_HISTORY_READ,
+        Permission.BANQUET_DASHBOARD_READ,
+        Permission.BANQUET_DASHBOARD_FINANCIAL_READ,
+        Permission.BANQUET_REPORTS_BOOKINGS_READ,
+        Permission.BANQUET_REPORTS_UTILISATION_READ,
+        Permission.BANQUET_REPORTS_COLLECTIONS_READ,
+        Permission.BANQUET_REPORTS_OUTSTANDING_READ,
+        Permission.BANQUET_FINANCIAL_HISTORY_READ,
+        Permission.BANQUET_CHARGES_MANAGE,
+        Permission.BANQUET_DISCOUNTS_APPLY,
+        Permission.BANQUET_REFUNDS_RECORD,
+        Permission.BANQUET_PAYMENTS_REVERSE,
+        Permission.BANQUET_FINANCIAL_ADJUST,
+        Permission.BANQUET_FINANCIAL_DUE_DATE,
+        Permission.BANQUET_FINANCIAL_RECONCILE,
+        Permission.BANQUET_HISTORY_READ,
+        Permission.BANQUET_MAINTENANCE_READ,
+        Permission.BANQUET_ALLOCATION_HISTORY_READ,
         Permission.STAFF_READ,
         Permission.ROLES_READ,
         Permission.AUDIT_READ,

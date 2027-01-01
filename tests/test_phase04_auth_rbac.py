@@ -32,8 +32,9 @@ from stayeasy.modules.accounts.permissions import (
 )
 from stayeasy.modules.accounts.schemas import LoginRequest, StaffUserResponse
 from stayeasy.modules.accounts.service import (
-    _ensure_can_assign_roles,
     _ensure_no_self_privilege_change,
+    _require_account_administrator,
+    _require_staff_roles,
 )
 from stayeasy.modules.accounts.throttling import compute_retry_after_seconds
 from stayeasy.modules.audit.service import sanitize_audit_payload
@@ -144,10 +145,13 @@ def test_self_privilege_change_and_escalation_guards() -> None:
     _ensure_no_self_privilege_change(actor=adm, target_user_id=uuid.uuid4())
 
     with pytest.raises(ForbiddenError) as exc_esc:
-        _ensure_can_assign_roles(actor=mgr, target_roles=[StaffRole.ADMIN])
-    assert exc_esc.value.code == "privilege_escalation_denied"
+        _require_account_administrator(mgr, Permission.STAFF_CREATE)
+    assert exc_esc.value.code == "administrator_role_required"
 
-    _ensure_can_assign_roles(actor=adm, target_roles=[StaffRole.ADMIN])
+    _require_account_administrator(adm, Permission.STAFF_CREATE)
+    with pytest.raises(ForbiddenError, match="reserved for terminal"):
+        _require_staff_roles([StaffRole.ADMIN])
+    _require_staff_roles([StaffRole.MANAGER])
 
 
 def test_throttle_retry_after_and_429_handler(test_settings: Settings) -> None:
@@ -221,3 +225,13 @@ def test_openapi_exposes_phase04_auth_rbac_routes_and_bearer(test_settings: Sett
     assert not (expected - paths), f"Missing Phase 04 routes: {sorted(expected - paths)}"
     schemes = doc.get("components", {}).get("securitySchemes", {})
     assert "HTTPBearer" in schemes
+    for path in ("/staff", "/staff/{staff_id}", "/roles", "/permissions"):
+        access = doc["paths"]["/api/v1" + path]["get"]["x-stayeasy-access"]
+        assert access["authentication"] == "bearer"
+        assert access["default_roles"] == ["admin"]
+    schemas = doc["components"]["schemas"]
+    assert schemas["StaffUserUpdate"]["additionalProperties"] is False
+    assert set(schemas["StaffUserUpdate"]["properties"]) == {"full_name"}
+    assert schemas["PasswordResetRequest"]["properties"]["new_password"]["writeOnly"] is True
+    assert "effective_permissions" not in schemas["StaffAccountResponse"]["properties"]
+    assert "effective_permissions" in schemas["StaffUserResponse"]["properties"]

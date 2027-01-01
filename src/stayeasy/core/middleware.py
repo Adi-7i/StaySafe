@@ -26,6 +26,12 @@ def _resolve_correlation_id(request: Request) -> str:
     return str(uuid.uuid4())
 
 
+def request_route_template(request: Request) -> str:
+    """Use the registered route rather than logging caller-supplied path segments."""
+    template = getattr(request.scope.get("route"), "path_format", None)
+    return template if isinstance(template, str) else "<unmatched>"
+
+
 class RequestContextMiddleware(BaseHTTPMiddleware):
     """Assign correlation ID per request and emit safe structured completion logs.
 
@@ -51,7 +57,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 extra={
                     "event": "http_request_failed",
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": request_route_template(request),
                     "duration_ms": duration_ms,
                 },
             )
@@ -64,7 +70,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 extra={
                     "event": "http_request_completed",
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": request_route_template(request),
                     "status_code": response.status_code,
                     "duration_ms": duration_ms,
                 },

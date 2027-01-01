@@ -11,6 +11,8 @@ from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import OperationalState
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
+from stayeasy.modules.banquet.reporting.schemas import PeriodQuery
+from stayeasy.modules.dashboard.combined import CombinedOverview, combined_overview
 from stayeasy.modules.dashboard.schemas import (
     DashboardAvailabilityPayload,
     DashboardFloorsResponse,
@@ -138,3 +140,18 @@ def run_reservation_stay_search(
     ],
 ) -> ReservationStaySearchResponse:
     return search_reservations_and_stays(db, payload=payload)
+
+
+@router.get(
+    "/dashboard/combined",
+    summary="Separate room and banquet operations and compatible financial totals",
+)
+def read_combined(
+    db: DbSession,
+    actor: Annotated[
+        AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_COMBINED_READ))
+    ],
+    settings: Annotated[Settings, Depends(get_settings)],
+    query: Annotated[PeriodQuery, Query()],
+) -> CombinedOverview:
+    return combined_overview(db, actor, settings, query)

@@ -4,12 +4,14 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import stayeasy.db_models  # noqa: F401
 from stayeasy import __version__
+from stayeasy.api.openapi import install_openapi_contract
 from stayeasy.api.v1.router import api_v1_router
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.database import DatabaseManager, db_manager
@@ -83,6 +85,12 @@ def create_app(
         lifespan=lifespan,
     )
 
+    if docs_enabled:
+
+        @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+        async def redirect_to_docs(request: Request) -> RedirectResponse:
+            return RedirectResponse(request.url_for("swagger_ui_html").path)
+
     app.state.settings = cfg
     app.state.db_manager = manager
 
@@ -106,6 +114,7 @@ def create_app(
     app.include_router(api_v1_router, prefix=cfg.api_v1_prefix)
     # Preserve root /health/* aliases for backward compatibility and orchestrator probes.
     app.include_router(health_router, include_in_schema=False)
+    install_openapi_contract(app, cfg.api_v1_prefix)
     return app
 
 

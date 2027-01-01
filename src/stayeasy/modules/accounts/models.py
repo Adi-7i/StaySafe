@@ -10,10 +10,12 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     Uuid,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -137,6 +139,33 @@ class StaffRoleAssignment(Base):
         foreign_keys=[staff_user_id],
     )
     role: Mapped[Role] = relationship()
+
+
+class AdminBootstrapState(Base, UUIDPrimaryKeyMixin):
+    """Singleton record of terminal provisioning or migration reconciliation."""
+
+    __tablename__ = "admin_bootstrap_state"
+    __table_args__ = (
+        CheckConstraint("singleton_key = 1", name="singleton"),
+        CheckConstraint(
+            "(source = 'terminal' AND staff_user_id IS NOT NULL "
+            "AND prior_admin_count = 0 AND prior_bootstrap_events = 0) OR "
+            "(source = 'reconciled' AND staff_user_id IS NULL AND prior_admin_count >= 0 "
+            "AND prior_bootstrap_events >= 0 AND (prior_admin_count + prior_bootstrap_events > 0))",
+            name="evidence",
+        ),
+    )
+
+    singleton_key: Mapped[int] = mapped_column(SmallInteger, unique=True, server_default="1")
+    source: Mapped[str] = mapped_column(String(16))
+    staff_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("staff_users.id", ondelete="RESTRICT")
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    prior_admin_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    prior_bootstrap_events: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
 class StaffPermissionOverride(Base, UUIDPrimaryKeyMixin, TimestampMixin):

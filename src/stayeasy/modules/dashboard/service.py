@@ -76,6 +76,7 @@ def get_dashboard_overview(
     settings: Settings,
     actor: AuthenticatedActor,
     target_date: date | None = None,
+    include_financial: bool = True,
 ) -> DashboardOverviewResponse:
     """Build authoritative reception dashboard snapshot with gated financial metrics."""
     now = utc_now()
@@ -173,10 +174,14 @@ def get_dashboard_overview(
     )
 
     fin_summary: DashboardFinancialSummary | None = None
-    if actor.has_permission(Permission.DASHBOARD_FINANCIAL_READ):
+    if include_financial and actor.has_permission(Permission.DASHBOARD_FINANCIAL_READ):
         pay_rows = db.execute(
             select(Payment.payment_type, func.coalesce(func.sum(Payment.amount), 0), func.count())
-            .where(Payment.occurred_at >= start_utc, Payment.occurred_at < end_utc)
+            .where(
+                Payment.occurred_at >= start_utc,
+                Payment.occurred_at < end_utc,
+                Payment.currency_code == currency_code,
+            )
             .group_by(Payment.payment_type)
         ).all()
         gross = ZERO_MONEY

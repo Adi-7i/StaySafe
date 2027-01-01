@@ -7,13 +7,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from time import sleep
+from typing import Any, cast
 
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
+from psycopg import OperationalError
 from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from stayeasy.core.config import Settings, normalize_psycopg_url
@@ -37,7 +40,10 @@ def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str
     namespace, role = quote(schema), quote(runtime_role)
     connection.exec_driver_sql(f"GRANT USAGE ON SCHEMA {namespace} TO {role}")
     insert_only = {
+        "admin_bootstrap_state",
         "audit_logs",
+        "banquet_financial_accounts",
+        "banquet_financial_entries",
         "financial_adjustments",
         "idempotency_records",
         "payments",
@@ -48,6 +54,7 @@ def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str
         "booking_occupants",
         "login_attempts",
         "role_permissions",
+        "staff_permission_overrides",
         "staff_roles",
         "staff_sessions",
     }
@@ -77,7 +84,7 @@ def make_test_engine(url: str, *, search_path: str, pool_size: int = 3) -> Engin
         f"-c search_path={search_path} -c statement_timeout={statement_timeout}"
         f" -c lock_timeout={statement_timeout // 2}"
     )
-    return create_engine(
+    engine = create_engine(
         normalized,
         connect_args=options,
         hide_parameters=True,
@@ -85,6 +92,19 @@ def make_test_engine(url: str, *, search_path: str, pool_size: int = 3) -> Engin
         max_overflow=0,
         pool_timeout=3 if pool_size > 1 else 1,
     )
+
+    @event.listens_for(engine, "do_connect")
+    def connect(dialect: Any, _record: Any, args: list[Any], kwargs: dict[str, Any]) -> Any:
+        for attempt in range(3):
+            try:
+                return dialect.connect(*args, **kwargs)
+            except OperationalError as exc:
+                # Retry a lost handshake, before a session can run any statement.
+                if attempt == 2 or "server closed the connection unexpectedly" not in str(exc):
+                    raise
+                sleep(0.25 * (attempt + 1))
+
+    return engine
 
 
 def _verify_database(connection: Connection, database: str) -> None:
@@ -110,10 +130,37 @@ def _drop_run_schema(
     if tables:
         qualified = ", ".join(f"{namespace}.{quote(name)}" for name in tables)
         connection.exec_driver_sql(f"DROP TABLE {qualified} RESTRICT")
-    connection.exec_driver_sql(
-        f"DROP FUNCTION IF EXISTS {namespace}.reject_append_only_mutation() RESTRICT"
+    functions = (
+        "reject_append_only_mutation",
+        "protect_banquet_allocation_update",
+        "protect_banquet_booking_update",
+        "check_banquet_booking_allocation",
+        "validate_banquet_financial_entry",
     )
+    targets = ", ".join(f"{namespace}.{function}()" for function in functions)
+    connection.exec_driver_sql(f"DROP FUNCTION IF EXISTS {targets} RESTRICT")
     connection.execute(DropSchema(schema))
+
+
+def _cleanup_run_schema(engine: Engine, *, database: str, schema: str, schema_oid: int) -> None:
+    for attempt in range(3):
+        try:
+            with engine.begin() as connection:
+                if not connection.scalar(
+                    text(
+                        "SELECT EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname = :name)"
+                    ),
+                    {"name": schema},
+                ):
+                    # Creation may have rolled back, or a lost cleanup commit may have succeeded.
+                    return
+                _drop_run_schema(
+                    connection, database=database, schema=schema, schema_oid=schema_oid
+                )
+            return
+        except DBAPIError as exc:
+            if not exc.connection_invalidated or attempt == 2:
+                raise
 
 
 def configure_isolated_engine(
@@ -135,9 +182,25 @@ def configure_isolated_engine(
             connection.rollback()
 
 
+def run_isolated_migration_sql(connection: Connection, cfg: Config, target: str) -> None:
+    """Render through the guarded Alembic test target and execute as a single transaction batch."""
+    output = io.StringIO()
+    cfg.output_buffer = output
+    command.upgrade(cfg, target, sql=True)
+    driver = connection.connection.driver_connection
+    if driver is None:
+        raise RuntimeError("Isolated migration needs an open psycopg connection.")
+    with driver.cursor() as cursor:
+        cursor.execute(output.getvalue(), prepare=False)
+
+
 @contextmanager
 def isolated_postgres(
-    url: str, *, migration_url: str | None = None, online_migration: bool = False
+    url: str,
+    *,
+    migration_url: str | None = None,
+    online_migration: bool = False,
+    empty: bool = False,
 ) -> Iterator[SchemaConnections]:
     parsed = make_url(url)
     database = parsed.database
@@ -145,7 +208,7 @@ def isolated_postgres(
         raise RuntimeError("The application URL must identify an unambiguous PostgreSQL database.")
     configured_owner = make_url(migration_url) if migration_url else parsed
     separate = configured_owner.username != parsed.username
-    owner_url = migration_url if separate and migration_url else url
+    owner_url = migration_url if (separate or empty) and migration_url else url
     if (configured_owner.host, configured_owner.port or 5432, configured_owner.database) != (
         parsed.host,
         parsed.port or 5432,
@@ -158,7 +221,7 @@ def isolated_postgres(
     schema = f"phase11_{uuid.uuid4().hex}"
     catalog_engine = make_test_engine(owner_url, search_path="pg_catalog", pool_size=1)
     isolated = make_test_engine(owner_url, search_path=schema)
-    runtime = make_test_engine(url, search_path=schema) if runtime_role else isolated
+    runtime = make_test_engine(url, search_path=schema) if runtime_role and not empty else isolated
     schema_oid: int | None = None
     try:
         with catalog_engine.begin() as connection:
@@ -166,20 +229,21 @@ def isolated_postgres(
             if not connection.scalar(
                 text("SELECT has_database_privilege(current_database(), 'CREATE')")
             ):
-                raise RuntimeError("STAYEASY_DATABASE_URL account needs CREATE on its database.")
+                raise RuntimeError("The configured test schema owner needs CREATE on the database.")
             connection.execute(CreateSchema(schema))
-            created_oid = cast(
+            schema_oid = cast(
                 int,
                 connection.execute(
                     text("SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = :schema"),
                     {"schema": schema},
                 ).scalar_one(),
             )
-        schema_oid = created_oid
         configure_isolated_engine(isolated, database=database, schema=schema, schema_oid=schema_oid)
+        if empty:
+            yield SchemaConnections(owner=isolated, runtime=isolated)
+            return
         with isolated.begin() as connection:
-            output = io.StringIO()
-            cfg = Config("alembic.ini", output_buffer=output)
+            cfg = Config("alembic.ini")
             cfg.cmd_opts = Namespace(x=["target=test"])
             cfg.attributes.update(
                 connection=connection,
@@ -188,13 +252,7 @@ def isolated_postgres(
                 test_schema_oid=schema_oid,
             )
             target = "0008_phase10_reporting" if online_migration else "head"
-            command.upgrade(cfg, target, sql=True)
-            # Execute Alembic's DDL as one batch. The existing transaction owns commit/rollback.
-            driver = connection.connection.driver_connection
-            if driver is None:
-                raise RuntimeError("Isolated migration needs an open psycopg connection.")
-            with driver.cursor() as cursor:
-                cursor.execute(output.getvalue(), prepare=False)
+            run_isolated_migration_sql(connection, cfg, target)
             if online_migration:
                 command.upgrade(cfg, "head")
             assert set(Base.metadata.tables).issubset(
@@ -217,9 +275,8 @@ def isolated_postgres(
         isolated.dispose()
         try:
             if schema_oid is not None:
-                with catalog_engine.begin() as connection:
-                    _drop_run_schema(
-                        connection, database=database, schema=schema, schema_oid=schema_oid
-                    )
+                _cleanup_run_schema(
+                    catalog_engine, database=database, schema=schema, schema_oid=schema_oid
+                )
         finally:
             catalog_engine.dispose()

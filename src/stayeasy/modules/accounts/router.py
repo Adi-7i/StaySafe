@@ -5,10 +5,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
-from stayeasy.api.deps import CurrentActor, DbSession, require_permissions
+from stayeasy.api.deps import CurrentActor, DbSession, require_permissions, require_roles
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import StaffRole
 from stayeasy.core.pagination import PageResponse
+from stayeasy.core.schemas import ErrorResponse
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import (
     AssignRolesRequest,
@@ -22,6 +23,7 @@ from stayeasy.modules.accounts.schemas import (
     RolePermissionsUpdateRequest,
     RoleResponse,
     SessionsRevokedResponse,
+    StaffAccountResponse,
     StaffUserCreate,
     StaffUserResponse,
     StaffUserUpdate,
@@ -41,12 +43,14 @@ from stayeasy.modules.accounts.service import (
     revoke_session,
     revoke_staff_sessions,
     set_permission_override,
+    to_staff_account_response,
     to_staff_response,
     update_role_permissions,
     update_staff_user,
 )
 
 router = APIRouter(tags=["Authentication & Staff"])
+administrator_required = Depends(require_roles(StaffRole.ADMIN))
 
 
 def _client_ip(request: Request, settings: Settings) -> str | None:
@@ -59,7 +63,18 @@ def _client_ip(request: Request, settings: Settings) -> str | None:
     return direct_ip
 
 
-@router.post("/auth/login", response_model=LoginResponse, summary="Staff login")
+@router.post(
+    "/auth/login",
+    response_model=LoginResponse,
+    summary="Staff login",
+    responses={
+        429: {
+            "model": ErrorResponse,
+            "description": "Failed login attempts exceeded the retry limit.",
+            "headers": {"Retry-After": {"schema": {"type": "integer", "minimum": 1}}},
+        }
+    },
+)
 def login(
     payload: LoginRequest,
     request: Request,
@@ -116,23 +131,26 @@ def change_password(
 
 @router.get(
     "/staff",
-    response_model=PageResponse[StaffUserResponse],
+    response_model=PageResponse[StaffAccountResponse],
     summary="List staff accounts",
+    dependencies=[administrator_required],
 )
 def list_staff(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_READ))],
-    is_active: bool | None = Query(default=None),
-    role: StaffRole | None = Query(default=None),
-    q: str | None = Query(default=None, max_length=150),
+    is_active: bool | None = Query(default=None, description="Filter by effective account status."),
+    role: StaffRole | None = Query(default=None, description="Filter by assigned canonical role."),
+    q: str | None = Query(
+        default=None, max_length=150, description="Search display name or login email."
+    ),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-) -> PageResponse[StaffUserResponse]:
+) -> PageResponse[StaffAccountResponse]:
     users, total = list_staff_users(
         db, is_active=is_active, role=role, query=q, limit=limit, offset=offset
     )
     return PageResponse(
-        items=[to_staff_response(u) for u in users],
+        items=[to_staff_account_response(u) for u in users],
         total=total,
         limit=limit,
         offset=offset,
@@ -141,77 +159,85 @@ def list_staff(
 
 @router.post(
     "/staff",
-    response_model=StaffUserResponse,
+    response_model=StaffAccountResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create staff account",
+    dependencies=[administrator_required],
 )
 def create_staff(
     payload: StaffUserCreate,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_CREATE))],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> StaffUserResponse:
+) -> StaffAccountResponse:
     user = create_staff_user(db, payload=payload, actor=actor, settings=settings)
-    return to_staff_response(user)
+    return to_staff_account_response(user)
 
 
 @router.get(
     "/staff/{staff_id}",
-    response_model=StaffUserResponse,
+    response_model=StaffAccountResponse,
     summary="Get staff account profile",
+    dependencies=[administrator_required],
 )
 def read_staff(
     staff_id: uuid.UUID,
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_READ))],
-) -> StaffUserResponse:
-    return to_staff_response(get_staff_user(db, staff_id))
+) -> StaffAccountResponse:
+    return to_staff_account_response(get_staff_user(db, staff_id))
 
 
 @router.patch(
     "/staff/{staff_id}",
-    response_model=StaffUserResponse,
-    summary="Update staff account",
+    response_model=StaffAccountResponse,
+    summary="Update staff display name",
+    dependencies=[administrator_required],
 )
 def update_staff(
     staff_id: uuid.UUID,
     payload: StaffUserUpdate,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_UPDATE))],
-) -> StaffUserResponse:
-    return to_staff_response(update_staff_user(db, user_id=staff_id, payload=payload, actor=actor))
+) -> StaffAccountResponse:
+    return to_staff_account_response(
+        update_staff_user(db, user_id=staff_id, payload=payload, actor=actor)
+    )
 
 
 @router.post(
     "/staff/{staff_id}/activate",
-    response_model=StaffUserResponse,
-    summary="Activate staff account",
+    response_model=StaffAccountResponse,
+    summary="Reactivate a manager or receptionist account",
+    dependencies=[administrator_required],
 )
 def activate_staff(
     staff_id: uuid.UUID,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_ACTIVATE))],
-) -> StaffUserResponse:
-    return to_staff_response(activate_staff_user(db, user_id=staff_id, actor=actor))
+) -> StaffAccountResponse:
+    return to_staff_account_response(activate_staff_user(db, user_id=staff_id, actor=actor))
 
 
 @router.post(
     "/staff/{staff_id}/deactivate",
-    response_model=StaffUserResponse,
-    summary="Deactivate staff account and revoke sessions",
+    response_model=StaffAccountResponse,
+    summary="Deactivate a manager or receptionist account and revoke sessions",
+    dependencies=[administrator_required],
 )
 def deactivate_staff(
     staff_id: uuid.UUID,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_DEACTIVATE))],
-) -> StaffUserResponse:
-    return to_staff_response(deactivate_staff_user(db, user_id=staff_id, actor=actor))
+) -> StaffAccountResponse:
+    return to_staff_account_response(deactivate_staff_user(db, user_id=staff_id, actor=actor))
 
 
 @router.post(
     "/staff/{staff_id}/reset-password",
     response_model=SessionsRevokedResponse,
-    summary="Administrator-controlled staff password reset",
+    summary="Reset a manager or receptionist password",
+    dependencies=[administrator_required],
 )
 def reset_password(
     staff_id: uuid.UUID,
@@ -236,6 +262,7 @@ def reset_password(
     "/staff/{staff_id}/revoke-sessions",
     response_model=SessionsRevokedResponse,
     summary="Revoke all active sessions for a staff account",
+    dependencies=[administrator_required],
 )
 def revoke_sessions(
     staff_id: uuid.UUID,
@@ -250,30 +277,34 @@ def revoke_sessions(
 
 @router.put(
     "/staff/{staff_id}/roles",
-    response_model=StaffUserResponse,
+    response_model=StaffAccountResponse,
     summary="Replace roles assigned to a staff account",
+    dependencies=[administrator_required],
 )
 def put_staff_roles(
     staff_id: uuid.UUID,
     payload: AssignRolesRequest,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROLES_MANAGE))],
-) -> StaffUserResponse:
-    return to_staff_response(assign_staff_roles(db, user_id=staff_id, payload=payload, actor=actor))
+) -> StaffAccountResponse:
+    return to_staff_account_response(
+        assign_staff_roles(db, user_id=staff_id, payload=payload, actor=actor)
+    )
 
 
 @router.put(
     "/staff/{staff_id}/permissions",
-    response_model=StaffUserResponse,
+    response_model=StaffAccountResponse,
     summary="Set per-user permission override",
+    dependencies=[administrator_required],
 )
 def override_permission(
     staff_id: uuid.UUID,
     payload: PermissionOverrideRequest,
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROLES_MANAGE))],
-) -> StaffUserResponse:
-    return to_staff_response(
+) -> StaffAccountResponse:
+    return to_staff_account_response(
         set_permission_override(db, user_id=staff_id, payload=payload, actor=actor)
     )
 
@@ -282,6 +313,7 @@ def override_permission(
     "/roles",
     response_model=list[RoleResponse],
     summary="List RBAC roles with assigned permissions",
+    dependencies=[administrator_required],
 )
 def read_roles(
     db: DbSession,
@@ -294,6 +326,7 @@ def read_roles(
     "/permissions",
     response_model=list[PermissionResponse],
     summary="List granular permission catalog",
+    dependencies=[administrator_required],
 )
 def read_permissions(
     db: DbSession,
@@ -306,6 +339,7 @@ def read_permissions(
     "/roles/{role_code}/permissions",
     response_model=RoleResponse,
     summary="Replace permissions assigned to a role",
+    dependencies=[administrator_required],
 )
 def put_role_permissions(
     role_code: str,

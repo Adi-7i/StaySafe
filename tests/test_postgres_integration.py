@@ -20,6 +20,7 @@ from sqlalchemy import Engine, event, inspect, select, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 from tests.postgres_schema import (
     APP_DATABASE_URL,
     MIGRATION_DATABASE_URL,
@@ -37,10 +38,18 @@ from stayeasy.core.constants import (
     StaffRole,
 )
 from stayeasy.core.database import DatabaseManager, unit_of_work
+from stayeasy.core.security import hash_password
 from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.bootstrap import bootstrap_initial_admin
-from stayeasy.modules.accounts.models import LoginAttempt, StaffSession, StaffUser
+from stayeasy.modules.accounts.bootstrap_target import BOOTSTRAP_REVISION
+from stayeasy.modules.accounts.models import (
+    LoginAttempt,
+    Role,
+    StaffRoleAssignment,
+    StaffSession,
+    StaffUser,
+)
 from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.bookings.models import Booking, RoomAllocation, Stay, StayRoomAssignment
 from stayeasy.modules.guests.models import Guest
@@ -76,9 +85,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
             text("SELECT extname FROM pg_extension WHERE extname = 'btree_gist'")
         ).scalar_one_or_none()
         assert ext == "btree_gist"
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0009_phase11_ledger_audit_guard"
-        )
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == BOOTSTRAP_REVISION
         assert "public" not in conn.scalar(text("SELECT current_schemas(true)"))
         guards = conn.execute(
             text(
@@ -91,7 +98,15 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
             )
         ).all()
         assert {tuple(row) for row in guards} == {
-            (table, True) for table in ("payments", "financial_adjustments", "audit_logs")
+            (table, True)
+            for table in (
+                "payments",
+                "financial_adjustments",
+                "audit_logs",
+                "admin_bootstrap_state",
+                "banquet_financial_accounts",
+                "banquet_financial_entries",
+            )
         }
 
     tables = set(inspect(migrated_test_engine).get_table_names())
@@ -395,6 +410,9 @@ def test_runtime_cannot_modify_shared_schema_when_separate_role_is_available(
         "CREATE TABLE privilege_probe (id int)",
         "UPDATE payments SET amount = amount",
         "DELETE FROM audit_logs",
+        "DELETE FROM banquet_halls",
+        "DELETE FROM banquet_allocations",
+        "DELETE FROM banquet_bookings",
     ):
         with postgres_schema.runtime.connect() as conn, pytest.raises(ProgrammingError) as denial:
             conn.execute(text(statement))
@@ -1147,19 +1165,34 @@ def test_concurrent_discounts_and_payment_competing_with_checkout(
         assert session.scalars(select(Payment.amount)).all() == [Decimal("30.25")]
 
 
-def test_concurrent_demote_and_deactivate_preserve_last_admin(
+def test_concurrent_demote_and_deactivate_protect_both_administrators(
     operational_api: tuple[Client, date, list[str]], migrated_test_engine: Engine
 ) -> None:
     client, _, _ = operational_api
     first = client.get("auth/me").json()["id"]
     email = "phase11-second-admin@example.invalid"
     password = f"Synthetic!{uuid.uuid4().hex}"
-    created = client.post(
-        "staff",
-        json={"email": email, "password": password, "full_name": "Second Admin", "role": "admin"},
-    )
-    assert created.status_code == 201
-    second = created.json()["id"]
+    # A historically provisioned second administrator is protected as well.
+    with Session(migrated_test_engine) as db, unit_of_work(db):
+        role = db.scalars(select(Role).where(Role.code == StaffRole.ADMIN)).one()
+        second = str(uuid.uuid4())
+        db.add(
+            StaffUser(
+                id=uuid.UUID(second),
+                email=email,
+                full_name="Second Admin",
+                role=StaffRole.ADMIN,
+                password_hash=hash_password(
+                    password, memory_cost_kib=8192, time_cost=1, parallelism=1
+                ),
+            )
+        )
+        db.flush()
+        db.add(
+            StaffRoleAssignment(
+                staff_user_id=uuid.UUID(second), role_id=role.id, assigned_at=utc_now()
+            )
+        )
     login = client.post("auth/login", json={"email": email, "password": password})
     assert login.status_code == 200
     second_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -1167,13 +1200,12 @@ def test_concurrent_demote_and_deactivate_preserve_last_admin(
         lambda: client.put(f"staff/{second}/roles", json={"roles": ["manager"]}),
         lambda: client.post(f"staff/{first}/deactivate", headers=second_auth),
     )
-    assert 200 in [r.status_code for r in results]
-    assert all(r.status_code in (200, 401, 403, 409) for r in results)
+    assert [response.status_code for response in results] == [403, 403]
     with Session(migrated_test_engine) as session:
         surviving = session.scalars(
             select(StaffUser.id).where(StaffUser.is_active, StaffUser.role == StaffRole.ADMIN)
         ).all()
-        assert len(surviving) == 1
+        assert set(surviving) == {uuid.UUID(first), uuid.UUID(second)}
 
 
 def test_concurrent_first_login_failures_count_both_attempts(
@@ -1233,6 +1265,31 @@ def test_bounded_operational_performance(
                 )
             )
 
+    connection_samples: dict[str, list[float]] = {
+        "first_guarded_checkout": [],
+        "warm_guarded_checkout": [],
+        "warm_select_one": [],
+    }
+    engine = postgres_schema.runtime
+    for _ in range(3):
+        engine.dispose()
+        probe_started = perf_counter()
+        with engine.connect():
+            connection_samples["first_guarded_checkout"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+        probe_started = perf_counter()
+        with engine.connect() as connection:
+            connection_samples["warm_guarded_checkout"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+            probe_started = perf_counter()
+            assert connection.scalar(text("SELECT 1")) == 1
+            connection_samples["warm_select_one"].append(
+                round((perf_counter() - probe_started) * 1000, 2)
+            )
+    assert isinstance(engine.pool, QueuePool) and engine.pool.checkedout() == 0
+
     measurements: dict[str, list[list[float]]] = {}
     statements: list[float] = []
     starts: list[float] = []
@@ -1259,6 +1316,7 @@ def test_bounded_operational_performance(
     try:
         for i in range(3):
             arrival, departure = (day + i * DAY).isoformat(), (day + (i + 1) * DAY).isoformat()
+            sample("auth_session_me", lambda: client.get("auth/me"))
             sample(
                 "availability",
                 partial(
@@ -1331,6 +1389,13 @@ def test_bounded_operational_performance(
                 ],
                 "execution_ms": plan["Execution Time"],
             }
-    result = json.dumps({"measurements_ms_count_dbapi_ms": measurements, "plans": summary})
+    assert engine.pool.checkedout() == 0
+    result = json.dumps(
+        {
+            "measurements_ms_count_dbapi_ms": measurements,
+            "connection_samples_ms": connection_samples,
+            "plans": summary,
+        }
+    )
     record_property("phase11_performance", result)
     print(result)  # noqa: T201

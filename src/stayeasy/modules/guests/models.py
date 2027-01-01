@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -29,6 +30,7 @@ class Guest(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     __tablename__ = "guests"
     __table_args__ = (
+        UniqueConstraint("id", "hotel_id", name="uq_guests_id_hotel"),
         Index("ix_guests_full_name", "full_name"),
         Index("ix_guests_normalized_name", "normalized_name"),
         Index("ix_guests_phone", "phone"),

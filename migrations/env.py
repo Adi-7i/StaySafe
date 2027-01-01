@@ -11,10 +11,11 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import Connection, create_engine, pool, text
+from sqlalchemy.engine import make_url
 
 from stayeasy.core.config import Settings, get_settings, normalize_psycopg_url
 from stayeasy.core.database import build_postgres_connect_args
-from stayeasy.core.db_guards import assert_owned_test_schema
+from stayeasy.core.db_guards import assert_ordinary_schema, assert_owned_test_schema
 from stayeasy.db_models import Base
 
 config = context.config
@@ -39,6 +40,15 @@ def _get_migration_url(settings: Settings) -> str:
             "STAYEASY_DATABASE_MIGRATION_URL is not configured. "
             "Use the dedicated migrator account (never the bootstrap account)."
         )
+    parsed = make_url(url)
+    target_overrides = {"database", "dbname", "service", "host", "hostaddr", "port"}
+    if (
+        not parsed.database
+        or not parsed.host
+        or "," in parsed.host
+        or (target_overrides & parsed.query.keys())
+    ):
+        raise RuntimeError("The migration URL must identify one explicit PostgreSQL target.")
     return normalize_psycopg_url(url)
 
 
@@ -122,6 +132,9 @@ def run_migrations_online() -> None:
     if target == "test":
         raise RuntimeError("Test migrations must run through the isolated PostgreSQL fixture.")
     url = _get_migration_url(settings)
+    database = make_url(url).database
+    if database is None:
+        raise RuntimeError("The migration database is not configured.")
     connect_args = build_postgres_connect_args(
         url,
         connect_timeout=settings.db_connect_timeout,
@@ -136,6 +149,9 @@ def run_migrations_online() -> None:
     )
     try:
         with connectable.connect() as connection:
+            with connection.begin():
+                connection.execute(text("SET TRANSACTION READ ONLY"))
+                assert_ordinary_schema(connection, database=database)
             context.configure(
                 connection=connection,
                 target_metadata=target_metadata,

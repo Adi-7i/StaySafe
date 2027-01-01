@@ -101,6 +101,8 @@ def list_audit_logs(
     *,
     target_type: str | None = None,
     target_id: str | None = None,
+    target_types: tuple[str, ...] = (),
+    excluded_target_types: tuple[str, ...] = (),
     action: str | None = None,
     actor_id: uuid.UUID | None = None,
     limit: int = 50,
@@ -112,6 +114,12 @@ def list_audit_logs(
     if target_type is not None:
         stmt = stmt.where(AuditLog.target_type == target_type)
         count_stmt = count_stmt.where(AuditLog.target_type == target_type)
+    if target_types:
+        stmt = stmt.where(AuditLog.target_type.in_(target_types))
+        count_stmt = count_stmt.where(AuditLog.target_type.in_(target_types))
+    if excluded_target_types:
+        stmt = stmt.where(AuditLog.target_type.not_in(excluded_target_types))
+        count_stmt = count_stmt.where(AuditLog.target_type.not_in(excluded_target_types))
     if target_id is not None:
         stmt = stmt.where(AuditLog.target_id == target_id)
         count_stmt = count_stmt.where(AuditLog.target_id == target_id)
@@ -124,6 +132,10 @@ def list_audit_logs(
 
     total = db.scalar(count_stmt) or 0
     items = list(
-        db.scalars(stmt.order_by(AuditLog.occurred_at.desc()).offset(offset).limit(limit)).all()
+        db.scalars(
+            stmt.order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+            .offset(offset)
+            .limit(limit)
+        ).all()
     )
     return items, total

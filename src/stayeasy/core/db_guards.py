@@ -10,6 +10,17 @@ STAYEASY_TEST_DB_MARKER = "StayEasy single-hotel PMS test database"
 ISOLATED_SCHEMA_NAME = re.compile(r"phase11_[a-f0-9]{32}")
 
 
+def assert_ordinary_schema(connection: Connection, *, database: str) -> None:
+    """Require the intended PostgreSQL database and exclusive ordinary namespace."""
+    actual = connection.execute(
+        text("SELECT current_database(), current_schema(), current_schemas(false)")
+    ).one()
+    if tuple(actual) != (database, "public", ["public"]):
+        raise RuntimeError(
+            "The PostgreSQL connection must resolve the configured database and only public."
+        )
+
+
 def assert_owned_test_schema(
     connection: Connection,
     *,

@@ -75,11 +75,11 @@ def test_endpoint_authorization_enforced(test_settings: Settings) -> None:
     receptionist = make_actor(StaffRole.RECEPTIONIST)
     app.dependency_overrides[get_current_actor] = lambda: receptionist
     with TestClient(app) as client:
-        for path in (
-            "/api/v1/reports/pending-balances",
-            "/api/v1/audit-logs",
-            "/api/v1/staff",
+        for path, expected_code in (
+            ("/api/v1/reports/pending-balances", "insufficient_permissions"),
+            ("/api/v1/audit-logs", "insufficient_permissions"),
+            ("/api/v1/staff", "insufficient_role"),
         ):
             resp = client.get(path)
             assert resp.status_code == 403, f"Expected 403 for {path}, got {resp.status_code}"
-            assert resp.json()["error"]["code"] == "insufficient_permissions"
+            assert resp.json()["error"]["code"] == expected_code

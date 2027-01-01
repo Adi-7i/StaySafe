@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, Query
 from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import PaymentMethod
-from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.reports.schemas import (
@@ -43,12 +42,19 @@ router = APIRouter(prefix="/reports", tags=["Reports"])
 )
 def read_daily_report(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_READ))],
+    _actor: Annotated[
+        AuthenticatedActor,
+        Depends(
+            require_permissions(
+                Permission.REPORTS_READ,
+                Permission.REPORTS_COLLECTIONS_READ,
+            )
+        ),
+    ],
     settings: Annotated[Settings, Depends(get_settings)],
     report_date: date | None = Query(default=None, alias="date"),
 ) -> DailyReportResponse:
-    target = report_date or to_hotel_date(utc_now(), settings.hotel_timezone)
-    return build_daily_report(db, report_date=target, settings=settings)
+    return build_daily_report(db, report_date=report_date, settings=settings)
 
 
 @router.get(
@@ -58,9 +64,18 @@ def read_daily_report(
 )
 def read_pending_balances_report(
     db: DbSession,
-    _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_READ))],
+    _actor: Annotated[
+        AuthenticatedActor,
+        Depends(
+            require_permissions(
+                Permission.REPORTS_READ,
+                Permission.REPORTS_OUTSTANDING_READ,
+            )
+        ),
+    ],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PendingBalancesReportResponse:
-    return build_pending_balances_report(db)
+    return build_pending_balances_report(db, settings=settings)
 
 
 @router.get(

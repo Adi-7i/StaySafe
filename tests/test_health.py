@@ -9,6 +9,14 @@ from stayeasy.main import create_app
 from stayeasy.modules.health.router import get_db_manager
 
 
+def test_root_opens_swagger_when_docs_are_enabled(client: TestClient) -> None:
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code == 307
+    assert response.headers["location"] == "/docs"
+    assert client.get("/").status_code == 200
+    assert client.head("/", follow_redirects=False).headers["location"] == "/docs"
+
+
 def test_liveness_works_without_database(client: TestClient) -> None:
     response = client.get("/health/live")
     assert response.status_code == 200
@@ -61,6 +69,7 @@ def test_openapi_exposes_phase01_routes(client: TestClient) -> None:
     response = client.get("/openapi.json")
     assert response.status_code == 200
     paths = set(response.json()["paths"].keys())
+    assert "/" not in paths
     expected_paths = {
         "/api/v1/health/live",
         "/api/v1/health/ready",

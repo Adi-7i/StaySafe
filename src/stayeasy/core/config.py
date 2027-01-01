@@ -126,11 +126,6 @@ class Settings(BaseSettings):
     login_window_minutes: int = Field(default=15, ge=1, le=1440)
     login_throttle_minutes: int = Field(default=15, ge=1, le=1440)
 
-    # Optional CLI-only initial administrator bootstrap inputs (never hardcoded).
-    bootstrap_admin_email: str | None = None
-    bootstrap_admin_name: str | None = None
-    bootstrap_admin_password: SecretStr | None = None
-
     @field_validator("hotel_timezone")
     @classmethod
     def validate_hotel_timezone(cls, value: str) -> str:
@@ -270,16 +265,9 @@ class Settings(BaseSettings):
         return self.database_url_value is not None
 
     @property
-    def bootstrap_admin_password_value(self) -> str | None:
-        return self._secret_value(self.bootstrap_admin_password)
-
-    @property
     def all_secret_values(self) -> list[str]:
-        """All configured secrets (DB URLs + bootstrap admin password) for log redaction."""
-        values = list(self.all_secret_database_urls)
-        if self.bootstrap_admin_password_value:
-            values.append(self.bootstrap_admin_password_value)
-        return values
+        """All configured secrets for log redaction."""
+        return self.all_secret_database_urls
 
     @property
     def all_secret_database_urls(self) -> list[str]:

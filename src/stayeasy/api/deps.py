@@ -2,7 +2,8 @@
 
 import logging
 from collections.abc import Callable
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, Literal
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from stayeasy.core.constants import StaffRole
 from stayeasy.core.database import get_db
 from stayeasy.core.exceptions import ForbiddenError, UnauthorizedError
+from stayeasy.core.middleware import request_route_template
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.accounts.service import resolve_actor_from_token
@@ -18,9 +20,18 @@ from stayeasy.modules.audit.service import record_audit
 
 logger = logging.getLogger(__name__)
 
-bearer_scheme = HTTPBearer(auto_error=False)
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    description="Opaque staff session issued by login. Expiry and revocation are checked live.",
+)
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+@dataclass(frozen=True)
+class AccessRequirement:
+    mode: Literal["all_permissions", "any_permission", "any_role"]
+    values: tuple[Permission | StaffRole, ...]
 
 
 def require_bearer_token(
@@ -52,12 +63,13 @@ def _record_access_denied(
     reason: str,
     details: dict[str, object],
 ) -> None:
+    path = request_route_template(request)
     logger.warning(
         "access_denied",
         extra={
             "event": "auth.access_denied",
             "actor_id": str(actor.user_id),
-            "path": request.url.path,
+            "path": path,
             "method": request.method,
             "reason": reason,
         },
@@ -68,7 +80,7 @@ def _record_access_denied(
             actor_id=actor.user_id,
             action="auth.access_denied",
             target_type="endpoint",
-            target_id=f"{request.method} {request.url.path}"[:64],
+            target_id=f"{request.method} {path}"[:64],
             new_values={"reason": reason, **details},
         )
         db.commit()
@@ -103,6 +115,7 @@ def require_permissions(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("all_permissions", required)
     return _checker
 
 
@@ -132,6 +145,7 @@ def require_any_permission(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("any_permission", options)
     return _checker
 
 
@@ -160,4 +174,5 @@ def require_roles(
             )
         return actor
 
+    _checker.__dict__["stayeasy_access"] = AccessRequirement("any_role", allowed_roles)
     return _checker

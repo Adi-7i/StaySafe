@@ -116,6 +116,7 @@ def test_openapi_error_contract_and_production_docs_toggle(test_settings: Settin
     prod_app = create_app(prod_settings)
     with TestClient(prod_app) as client:
         valid_host = {"Host": "api.stayeasy.example.com"}
+        assert client.get("/", headers=valid_host, follow_redirects=False).status_code == 404
         assert client.get("/openapi.json", headers=valid_host).status_code == 404
         assert client.get("/docs", headers=valid_host).status_code == 404
         assert client.get("/redoc", headers=valid_host).status_code == 404

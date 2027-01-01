@@ -98,10 +98,11 @@ def compute_overlap_nights(
 def build_daily_report(
     db: Session,
     *,
-    report_date: date,
+    report_date: date | None,
     settings: Settings,
 ) -> DailyReportResponse:
-    tz_name, _ = _resolve_hotel_context(db, settings)
+    tz_name, currency_code = _resolve_hotel_context(db, settings)
+    report_date = report_date or to_hotel_date(utc_now(), tz_name)
     start_utc, end_utc = day_bounds_utc(report_date, tz_name)
 
     check_ins = (
@@ -124,26 +125,27 @@ def build_daily_report(
         or 0
     )
 
-    payments = list(
-        db.scalars(
-            select(Payment).where(
-                Payment.occurred_at >= start_utc,
-                Payment.occurred_at < end_utc,
-            )
-        ).all()
+    payments = db.execute(
+        select(Payment.method, Payment.payment_type, func.sum(Payment.amount))
+        .where(
+            Payment.occurred_at >= start_utc,
+            Payment.occurred_at < end_utc,
+            Payment.currency_code == currency_code,
+        )
+        .group_by(Payment.method, Payment.payment_type)
     )
     collected_by_method: dict[PaymentMethod, Decimal] = defaultdict(lambda: ZERO_MONEY)
     refunded_by_method: dict[PaymentMethod, Decimal] = defaultdict(lambda: ZERO_MONEY)
     total_collected = ZERO_MONEY
     total_refunded = ZERO_MONEY
 
-    for pay in payments:
-        amt = quantize_money(pay.amount)
-        if pay.payment_type == PaymentType.PAYMENT:
-            collected_by_method[pay.method] += amt
+    for method, payment_type, amount in payments:
+        amt = quantize_money(amount)
+        if payment_type == PaymentType.PAYMENT:
+            collected_by_method[method] += amt
             total_collected += amt
-        elif pay.payment_type in (PaymentType.REFUND, PaymentType.REVERSAL):
-            refunded_by_method[pay.method] += amt
+        elif payment_type in (PaymentType.REFUND, PaymentType.REVERSAL):
+            refunded_by_method[method] += amt
             total_refunded += amt
 
     by_method = [
@@ -157,6 +159,7 @@ def build_daily_report(
     ]
 
     return DailyReportResponse(
+        currency_code=currency_code,
         report_date=report_date,
         timezone=tz_name,
         check_ins_count=check_ins,
@@ -168,16 +171,25 @@ def build_daily_report(
     )
 
 
-def build_pending_balances_report(db: Session) -> PendingBalancesReportResponse:
+def build_pending_balances_report(
+    db: Session,
+    *,
+    settings: Settings,
+) -> PendingBalancesReportResponse:
+    _, currency_code = _resolve_hotel_context(db, settings)
     bookings = list(
         db.scalars(
             select(Booking)
-            .where(Booking.status.not_in((BookingStatus.CANCELLED, BookingStatus.NO_SHOW)))
+            .where(
+                Booking.status.not_in((BookingStatus.CANCELLED, BookingStatus.NO_SHOW)),
+                Booking.currency_code == currency_code,
+            )
             .order_by(Booking.check_in_date.asc())
         ).all()
     )
     if not bookings:
         return PendingBalancesReportResponse(
+            currency_code=currency_code,
             total_outstanding=ZERO_MONEY,
             bookings_count=0,
             items=[],
@@ -186,7 +198,7 @@ def build_pending_balances_report(db: Session) -> PendingBalancesReportResponse:
     booking_ids = [b.id for b in bookings]
     payment_rows = db.execute(
         select(Payment.booking_id, Payment.payment_type, Payment.amount).where(
-            Payment.booking_id.in_(booking_ids)
+            Payment.booking_id.in_(booking_ids), Payment.currency_code == currency_code
         )
     ).all()
     ledger_by_booking: dict[object, list[LedgerEntrySummary]] = defaultdict(list)
@@ -198,7 +210,10 @@ def build_pending_balances_report(db: Session) -> PendingBalancesReportResponse:
             FinancialAdjustment.booking_id,
             FinancialAdjustment.adjustment_type,
             FinancialAdjustment.amount,
-        ).where(FinancialAdjustment.booking_id.in_(booking_ids))
+        ).where(
+            FinancialAdjustment.booking_id.in_(booking_ids),
+            FinancialAdjustment.currency_code == currency_code,
+        )
     ).all()
     adj_by_booking: dict[object, list[AdjustmentEntrySummary]] = defaultdict(list)
     for b_id, a_type, amt in adj_rows:
@@ -227,6 +242,7 @@ def build_pending_balances_report(db: Session) -> PendingBalancesReportResponse:
                 )
             )
     return PendingBalancesReportResponse(
+        currency_code=currency_code,
         total_outstanding=quantize_money(total_outstanding),
         bookings_count=len(items),
         items=items,
@@ -525,7 +541,11 @@ def build_collections_report(
     start_utc, _ = day_bounds_utc(from_date, tz_name)
     _, end_utc = day_bounds_utc(to_date, tz_name)
 
-    preds = [Payment.occurred_at >= start_utc, Payment.occurred_at < end_utc]
+    preds = [
+        Payment.occurred_at >= start_utc,
+        Payment.occurred_at < end_utc,
+        Payment.currency_code == currency_code,
+    ]
     if payment_method is not None:
         preds.append(Payment.method == payment_method)
     if recorded_by_id is not None:
@@ -638,7 +658,10 @@ def build_outstanding_balances_report(
         select(Booking, Stay.id, Stay.status, Guest.full_name)
         .join(Guest, Booking.primary_guest_id == Guest.id)
         .outerjoin(Stay, Stay.booking_id == Booking.id)
-        .where(Booking.status.not_in((BookingStatus.CANCELLED, BookingStatus.NO_SHOW)))
+        .where(
+            Booking.status.not_in((BookingStatus.CANCELLED, BookingStatus.NO_SHOW)),
+            Booking.currency_code == currency_code,
+        )
     )
     if scope == "active_stays":
         stmt = stmt.where(Stay.status == StayStatus.ACTIVE)
@@ -668,7 +691,7 @@ def build_outstanding_balances_report(
     pay_by_b: dict[object, list[LedgerEntrySummary]] = defaultdict(list)
     for b_id, p_type, amt in db.execute(
         select(Payment.booking_id, Payment.payment_type, Payment.amount).where(
-            Payment.booking_id.in_(booking_ids)
+            Payment.booking_id.in_(booking_ids), Payment.currency_code == currency_code
         )
     ).all():
         pay_by_b[b_id].append(LedgerEntrySummary(payment_type=p_type, amount=amt))
@@ -679,7 +702,10 @@ def build_outstanding_balances_report(
             FinancialAdjustment.booking_id,
             FinancialAdjustment.adjustment_type,
             FinancialAdjustment.amount,
-        ).where(FinancialAdjustment.booking_id.in_(booking_ids))
+        ).where(
+            FinancialAdjustment.booking_id.in_(booking_ids),
+            FinancialAdjustment.currency_code == currency_code,
+        )
     ).all():
         adj_by_b[b_id].append(AdjustmentEntrySummary(adjustment_type=a_type, amount=amt))
 

@@ -23,6 +23,7 @@ from stayeasy.core.constants import OperationalState, StaffRole
 from stayeasy.core.database import DatabaseManager, get_db
 from stayeasy.core.exceptions import BadRequestError, ForbiddenError
 from stayeasy.core.logging import RedactingTextFormatter
+from stayeasy.db_models import Base
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import StaffUserUpdate
@@ -31,6 +32,34 @@ from stayeasy.modules.bookings.rules import compute_expected_stay_amount
 from stayeasy.modules.dashboard.service import get_dashboard_overview
 from stayeasy.modules.hotel.models import Room
 from stayeasy.modules.payments.schemas import PaymentEntryCreate
+
+
+def test_middleware_logs_route_templates(
+    test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = create_app(test_settings)
+    paths: list[object] = []
+
+    @app.get("/checks/{reference}")
+    def check(reference: str) -> dict[str, bool]:
+        return {"found": bool(reference)}
+
+    def capture(_message: str, *, extra: dict[str, object]) -> None:
+        paths.append(extra["path"])
+
+    monkeypatch.setattr("stayeasy.core.middleware.logger.info", capture)
+    with TestClient(app) as client:
+        assert client.get("/checks/sample-reference").status_code == 200
+        assert client.get("/missing-reference").status_code == 404
+        assert client.get(f"/api/v1/rooms/{uuid.uuid4()}").status_code == 401
+    assert paths[:2] == ["/checks/{reference}", "<unmatched>"]
+    assert isinstance(paths[2], str) and paths[2].endswith("/rooms/{room_id}")
+
+
+def test_orm_metadata_defines_each_index_once() -> None:
+    for table in Base.metadata.tables.values():
+        names = [index.name for index in table.indexes]
+        assert len(names) == len(set(names)), table.name
 
 
 def test_unhandled_error_preserves_correlation_id(test_settings: Settings) -> None:
@@ -87,7 +116,10 @@ def test_offline_upgrade_emits_all_revisions_and_rbac_backfill() -> None:
     assert "reports.collections.read" in ddl
     assert "0008_phase10_reporting" in ddl
     assert "0009_phase11_ledger_audit_guard" in ddl
-    assert ddl.count("CREATE TRIGGER protect_append_only_records") == 3
+    assert "0013_banquet_financials" in ddl
+    assert "banquet.payments.record" in ddl
+    assert ddl.count("CREATE TRIGGER protect_append_only_records") == 6
+    assert "ON admin_bootstrap_state FOR EACH STATEMENT" in ddl
     assert ddl.rstrip().endswith("COMMIT;")
 
 
@@ -116,16 +148,15 @@ def test_occupancy_report_requires_its_granular_permission(test_settings: Settin
     assert response.json()["error"]["details"]["missing_permissions"] == ["reports.occupancy.read"]
 
 
-@pytest.mark.parametrize(
-    "change",
-    [StaffUserUpdate(role=StaffRole.MANAGER), StaffUserUpdate(is_active=False)],
-)
-def test_staff_profile_updates_require_mutation_specific_permission(
-    change: StaffUserUpdate,
-) -> None:
+def test_staff_profile_updates_require_administrator_role_even_with_grant() -> None:
     actor = make_actor(StaffRole.RECEPTIONIST, extra_permissions={Permission.STAFF_UPDATE})
     with Session() as session, pytest.raises(ForbiddenError):
-        update_staff_user(session, user_id=uuid.uuid4(), payload=change, actor=actor)
+        update_staff_user(
+            session,
+            user_id=uuid.uuid4(),
+            payload=StaffUserUpdate(full_name="Synthetic Employee"),
+            actor=actor,
+        )
 
 
 def test_plain_log_formatter_redacts_credential_text() -> None:

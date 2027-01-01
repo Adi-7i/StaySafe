@@ -2,6 +2,7 @@
 
 from stayeasy.core.database import Base
 from stayeasy.modules.accounts.models import (
+    AdminBootstrapState,
     LoginAttempt,
     PermissionRecord,
     Role,
@@ -12,6 +13,15 @@ from stayeasy.modules.accounts.models import (
     StaffUser,
 )
 from stayeasy.modules.audit.models import AuditLog
+from stayeasy.modules.banquet.allocation_models import BanquetAllocation, BanquetReservation
+from stayeasy.modules.banquet.booking_models import BanquetBooking, BanquetCustomer
+from stayeasy.modules.banquet.financial_models import BanquetFinancialAccount, BanquetFinancialEntry
+from stayeasy.modules.banquet.models import (
+    BanquetHall,
+    BanquetHallLayout,
+    BanquetHallRate,
+    EventType,
+)
 from stayeasy.modules.bookings.models import (
     Booking,
     BookingOccupant,
@@ -30,10 +40,21 @@ from stayeasy.modules.hotel.models import (
 from stayeasy.modules.payments.models import FinancialAdjustment, IdempotencyRecord, Payment
 
 __all__ = [
+    "AdminBootstrapState",
     "AuditLog",
+    "BanquetAllocation",
+    "BanquetBooking",
+    "BanquetCustomer",
+    "BanquetFinancialAccount",
+    "BanquetFinancialEntry",
+    "BanquetHall",
+    "BanquetHallLayout",
+    "BanquetHallRate",
+    "BanquetReservation",
     "Base",
     "Booking",
     "BookingOccupant",
+    "EventType",
     "FinancialAdjustment",
     "Floor",
     "Guest",
