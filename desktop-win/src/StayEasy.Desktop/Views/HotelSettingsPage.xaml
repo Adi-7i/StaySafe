@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StayEasy.Desktop.Views.HotelSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="24">
+        <StackPanel Spacing="16" MaxWidth="920">
+            <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True"/>
+            <InfoBar x:Name="SuccessBar" Severity="Success" IsOpen="False" IsClosable="True"/>
+
+            <Border Style="{StaticResource StayEasyCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Single-Hotel Profile" Style="{StaticResource StayEasySectionTitleStyle}"/>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="180"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="NameBox" Header="Hotel Name"/>
+                        <TextBox Grid.Column="1" x:Name="CodeBox" Header="Hotel Code"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="160"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="TimezoneBox" Header="IANA Timezone" PlaceholderText="Asia/Kolkata"/>
+                        <TextBox Grid.Column="1" x:Name="CurrencyBox" Header="Currency (ISO-4217)" PlaceholderText="INR"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" x:Name="PhoneBox" Header="Contact Phone"/>
+                        <TextBox Grid.Column="1" x:Name="EmailBox" Header="Contact Email"/>
+                    </Grid>
+                    <TextBox x:Name="AddressBox" Header="Address" AcceptsReturn="True" Height="72"/>
+                    <Button Content="Save Hotel Profile" Style="{StaticResource AccentButtonStyle}" Click="Save_Click" HorizontalAlignment="Right"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource StayEasyCardStyle}">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Inventory Summary" Style="{StaticResource StayEasySectionTitleStyle}"/>
+                    <TextBlock x:Name="InventoryText" Style="{StaticResource StayEasyMutedCaptionStyle}"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

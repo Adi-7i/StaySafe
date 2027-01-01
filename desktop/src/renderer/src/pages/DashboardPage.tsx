@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth'
 import { formatMoney, nightsBetween } from '@/lib/format'
 import { ErrorBanner } from '@/components/ErrorBanner'
 import { BookingStatusChip } from '@/components/StatusChips'
+import { RadialGaugeChart, SegmentedBarChart } from '@/components/charts/ChartPrimitives'
 
 export function DashboardPage() {
   const { hasPermission } = useAuth()
@@ -106,33 +107,58 @@ export function DashboardPage() {
         />
       </div>
 
-      {/* Operational State Breakdown */}
+      {/* Operational State Breakdown + Occupancy Ring */}
       {summary && (
-        <Card>
-          <Card.Header className="flex-row items-center justify-between">
-            <div>
-              <Card.Title className="text-sm">Room Operational States</Card.Title>
-              <Card.Description>
-                Housekeeping/maintenance status is tracked independently from reservation availability.
-              </Card.Description>
-            </div>
-            <span className="text-xs text-muted tabular-nums">
-              Total inventory: {summary.total_rooms} rooms
-            </span>
-          </Card.Header>
-          <Card.Content>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <StateMetric label="Ready" count={summary.operational_ready} color="success" />
-              <StateMetric label="Cleaning" count={summary.operational_cleaning} color="warning" />
-              <StateMetric
-                label="Maintenance"
-                count={summary.operational_maintenance}
-                color="danger"
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <Card.Header className="flex-row items-center justify-between">
+              <div>
+                <Card.Title className="text-sm">Room Operational States</Card.Title>
+                <Card.Description>
+                  Housekeeping/maintenance status is tracked independently from reservation availability.
+                </Card.Description>
+              </div>
+              <span className="text-xs text-muted tabular-nums">
+                Total inventory: {summary.total_rooms} rooms
+              </span>
+            </Card.Header>
+            <Card.Content className="space-y-4">
+              <SegmentedBarChart
+                segments={[
+                  { id: 'ready', label: 'Ready', value: summary.operational_ready, color: '#16a34a' },
+                  { id: 'cleaning', label: 'Cleaning', value: summary.operational_cleaning, color: '#d97706' },
+                  { id: 'maintenance', label: 'Maintenance', value: summary.operational_maintenance, color: '#dc2626' },
+                  { id: 'inactive', label: 'Inactive', value: summary.inactive_rooms, color: '#64748b' }
+                ]}
               />
-              <StateMetric label="Inactive" count={summary.inactive_rooms} color="default" />
-            </div>
-          </Card.Content>
-        </Card>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <StateMetric label="Ready" count={summary.operational_ready} color="success" />
+                <StateMetric label="Cleaning" count={summary.operational_cleaning} color="warning" />
+                <StateMetric
+                  label="Maintenance"
+                  count={summary.operational_maintenance}
+                  color="danger"
+                />
+                <StateMetric label="Inactive" count={summary.inactive_rooms} color="default" />
+              </div>
+            </Card.Content>
+          </Card>
+
+          <Card>
+            <Card.Header>
+              <Card.Title className="text-sm">Tonight&apos;s Occupancy</Card.Title>
+              <Card.Description>Occupied vs active inventory</Card.Description>
+            </Card.Header>
+            <Card.Content className="flex items-center justify-center py-4">
+              <RadialGaugeChart
+                value={summary.occupied_tonight}
+                max={summary.active_rooms}
+                label="Occupied"
+                sublabel={`${summary.occupied_tonight} of ${summary.active_rooms} active rooms`}
+              />
+            </Card.Content>
+          </Card>
+        </div>
       )}
 
       {/* Arrivals & Departures */}

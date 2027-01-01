@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StayEasy.Desktop.Views.PaymentsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="24">
+        <StackPanel Spacing="16" MaxWidth="1360">
+            <Border Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                <StackPanel Orientation="Horizontal" Spacing="14">
+                    <ComboBox x:Name="BookingPicker" Header="Booking Ledger" Width="360"
+                              DisplayMemberPath="BookingReference" SelectionChanged="BookingPicker_SelectionChanged"/>
+                    <Button VerticalAlignment="Bottom" Click="RefreshBookings_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE72C;" FontSize="13"/>
+                            <TextBlock Text="Refresh"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True"/>
+            <InfoBar x:Name="SuccessBar" Severity="Success" IsOpen="False" IsClosable="True"/>
+
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                    <StackPanel Spacing="2"><TextBlock Text="Expected" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="ExpectedText" Text="—" FontSize="22" FontWeight="SemiBold"/></StackPanel>
+                </Border>
+                <Border Grid.Column="1" Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                    <StackPanel Spacing="2"><TextBlock Text="Total Paid" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="PaidText" Text="—" FontSize="22" FontWeight="SemiBold"/></StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                    <StackPanel Spacing="2"><TextBlock Text="Refunded / Reversed" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="RefundedText" Text="—" FontSize="22" FontWeight="SemiBold"/></StackPanel>
+                </Border>
+                <Border Grid.Column="3" Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                    <StackPanel Spacing="2"><TextBlock Text="Outstanding" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="OutstandingText" Text="—" FontSize="22" FontWeight="SemiBold"/></StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Quick Record Payment -->
+            <Border Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Record Payment (Idempotency-Key attached automatically)" Style="{StaticResource StayEasyMutedCaptionStyle}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <ComboBox x:Name="MethodBox" Header="Method" SelectedIndex="0" Width="120">
+                            <ComboBoxItem Content="UPI" Tag="upi"/>
+                            <ComboBoxItem Content="Cash" Tag="cash"/>
+                            <ComboBoxItem Content="Card" Tag="card"/>
+                        </ComboBox>
+                        <TextBox x:Name="AmountBox" Header="Amount (exact decimal)" PlaceholderText="1500.00" Width="180"/>
+                        <TextBox x:Name="RefBox" Header="Reference Code" PlaceholderText="UTR / Slip" Width="180"/>
+                        <Button Content="Record Payment" Style="{StaticResource AccentButtonStyle}"
+                                VerticalAlignment="Bottom" Click="RecordPayment_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Ledger Table -->
+            <Border Style="{StaticResource StayEasyCardStyle}" Padding="8">
+                <ListView x:Name="PaymentsList" SelectionMode="None">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource StayEasyRowCardStyle}">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="140"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Style="{StaticResource StayEasyPillStyle}" HorizontalAlignment="Left"
+                                            Background="{Binding PaymentType, Converter={StaticResource StatusToBrushConverter}}">
+                                        <TextBlock Text="{Binding PaymentType}" FontSize="11" FontWeight="SemiBold"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1" Text="{Binding Method}" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding ReferenceCode}" Style="{StaticResource StayEasyMutedCaptionStyle}" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding AmountFormatted}" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

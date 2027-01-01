@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StayEasy.Desktop.Views.ReportsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:charts="using:StayEasy.Desktop.Controls.Charts">
+
+    <ScrollViewer Padding="24">
+        <StackPanel Spacing="18" MaxWidth="1360">
+            <Border Style="{StaticResource StayEasyCardStyle}" Padding="16">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <DatePicker x:Name="ReportDatePicker" Header="Daily report date"/>
+                    <DatePicker x:Name="OccFromPicker" Header="Occupancy from"/>
+                    <DatePicker x:Name="OccToPicker" Header="Occupancy to"/>
+                    <Button Content="Load Reports" Style="{StaticResource AccentButtonStyle}"
+                            VerticalAlignment="Bottom" Click="Load_Click"/>
+                </StackPanel>
+            </Border>
+
+            <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True"/>
+
+            <Border Style="{StaticResource StayEasyCardStyle}">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="Daily Summary" Style="{StaticResource StayEasySectionTitleStyle}"/>
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0"><TextBlock Text="Check-Ins" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="CheckInsText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                        <StackPanel Grid.Column="1"><TextBlock Text="Check-Outs" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="CheckOutsText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="Collected" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="CollectedText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                        <StackPanel Grid.Column="3"><TextBlock Text="Net Collections" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="NetText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                    </Grid>
+                    <charts:SegmentedBarControl x:Name="CollectionsBar"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource StayEasyCardStyle}">
+                <Grid ColumnSpacing="24">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <charts:RadialGaugeControl Grid.Column="0" x:Name="OccGauge"/>
+                    <StackPanel Grid.Column="1" Spacing="14" VerticalAlignment="Center">
+                        <TextBlock Text="Occupancy &amp; Pending Balances" Style="{StaticResource StayEasySectionTitleStyle}"/>
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0"><TextBlock Text="Occupancy Rate" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="OccupancyText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                            <StackPanel Grid.Column="1"><TextBlock Text="Nights Booked" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="BookedText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                            <StackPanel Grid.Column="2"><TextBlock Text="Total Outstanding" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="OutstandingText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                            <StackPanel Grid.Column="3"><TextBlock Text="Unpaid Bookings" Style="{StaticResource StayEasyMutedCaptionStyle}"/><TextBlock x:Name="UnpaidCountText" Text="—" Style="{StaticResource StayEasyKpiValueStyle}"/></StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

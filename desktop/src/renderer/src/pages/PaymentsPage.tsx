@@ -15,6 +15,7 @@ import {
 import { ErrorBanner } from '@/components/ErrorBanner'
 import { PaymentTypeChip } from '@/components/StatusChips'
 import { DialogFrame, fieldInputClass, fieldLabelClass } from '@/components/DialogFrame'
+import { ProgressMeterBar } from '@/components/charts/ChartPrimitives'
 
 export function PaymentsPage() {
   const { hasPermission } = useAuth()
@@ -207,6 +208,18 @@ export function PaymentsPage() {
             <SummaryCard label="Total Refunded / Reversed" value={formatMoney(balance.total_refunded)} />
             <SummaryCard label="Outstanding Balance" value={formatMoney(balance.outstanding_balance)} />
           </div>
+
+          <Card>
+            <Card.Content className="p-4">
+              <ProgressMeterBar
+                value={Number(balance.net_paid)}
+                max={Number(balance.expected_amount)}
+                label="Settlement progress (net paid vs expected)"
+                rightLabel={`${formatMoney(balance.net_paid)} / ${formatMoney(balance.expected_amount)}`}
+                color="#16a34a"
+              />
+            </Card.Content>
+          </Card>
 
           <Card>
             <Card.Header>

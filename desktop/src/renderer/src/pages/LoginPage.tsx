@@ -9,7 +9,7 @@ import { ErrorBanner } from '@/components/ErrorBanner'
 import { fieldInputClass, fieldLabelClass } from '@/components/DialogFrame'
 
 export function LoginPage() {
-  const { login, apiBaseUrl, setApiBaseUrl, encryptionAvailable } = useAuth()
+  const { login, enterPreviewMode, apiBaseUrl, setApiBaseUrl, encryptionAvailable } = useAuth()
   const { resolvedTheme, toggleTheme } = useAppTheme()
   const navigate = useNavigate()
 
@@ -162,6 +162,18 @@ export function LoginPage() {
                   {submitting ? <Spinner size="sm" /> : 'Sign in to StayEasy'}
                 </Button>
               </form>
+
+              {import.meta.env.DEV && (
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onPress={() => {
+                    void enterPreviewMode().then(() => navigate('/', { replace: true }))
+                  }}
+                >
+                  Preview UI with sample data (dev only)
+                </Button>
+              )}
 
               <Separator />
 

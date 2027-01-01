@@ -7,6 +7,12 @@ import { addDaysIsoDate, formatMoney, todayIsoDate } from '@/lib/format'
 import { ErrorBanner } from '@/components/ErrorBanner'
 import { BookingStatusChip } from '@/components/StatusChips'
 import { fieldInputClass, fieldLabelClass } from '@/components/DialogFrame'
+import {
+  DonutBreakdownChart,
+  ProgressMeterBar,
+  RadialGaugeChart,
+  RoundedColumnChart
+} from '@/components/charts/ChartPrimitives'
 
 export function ReportsPage() {
   const navigate = useNavigate()
@@ -74,40 +80,67 @@ export function ReportsPage() {
               <Metric label="Total Collected" value={formatMoney(dailyQuery.data.total_collected)} />
               <Metric label="Net Collections" value={formatMoney(dailyQuery.data.net_collections)} />
             </div>
-            <Card>
-              <Card.Header>
-                <Card.Title className="text-sm">Collections by Method</Card.Title>
-                <Card.Description>Timezone: {dailyQuery.data.timezone}</Card.Description>
-              </Card.Header>
-              <Card.Content className="p-0">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-separator bg-default/30 text-xs uppercase text-muted">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Method</th>
-                      <th className="px-4 py-3 text-right font-medium">Collected</th>
-                      <th className="px-4 py-3 text-right font-medium">Refunded</th>
-                      <th className="px-4 py-3 text-right font-medium">Net</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-separator">
-                    {dailyQuery.data.collections_by_method.map((row) => (
-                      <tr key={row.method}>
-                        <td className="px-4 py-3 font-medium uppercase">{row.method}</td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          {formatMoney(row.collected)}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          {formatMoney(row.refunded)}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                          {formatMoney(row.net)}
-                        </td>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card>
+                <Card.Header>
+                  <Card.Title className="text-sm">Payment Method Mix</Card.Title>
+                  <Card.Description>Net collections share across channels</Card.Description>
+                </Card.Header>
+                <Card.Content>
+                  <DonutBreakdownChart
+                    centerLabel="Net Total"
+                    centerValue={formatMoney(dailyQuery.data.net_collections)}
+                    segments={dailyQuery.data.collections_by_method.map((row) => ({
+                      id: row.method,
+                      label: row.method.toUpperCase(),
+                      value: Math.max(0, Number(row.net)),
+                      formattedValue: formatMoney(row.net),
+                      color:
+                        row.method === 'upi'
+                          ? '#2563eb'
+                          : row.method === 'cash'
+                            ? '#16a34a'
+                            : '#f59e0b'
+                    }))}
+                  />
+                </Card.Content>
+              </Card>
+
+              <Card>
+                <Card.Header>
+                  <Card.Title className="text-sm">Collections by Method</Card.Title>
+                  <Card.Description>Timezone: {dailyQuery.data.timezone}</Card.Description>
+                </Card.Header>
+                <Card.Content className="p-0">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-separator bg-default/30 text-xs uppercase text-muted">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Method</th>
+                        <th className="px-4 py-3 text-right font-medium">Collected</th>
+                        <th className="px-4 py-3 text-right font-medium">Refunded</th>
+                        <th className="px-4 py-3 text-right font-medium">Net</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Card.Content>
-            </Card>
+                    </thead>
+                    <tbody className="divide-y divide-separator">
+                      {dailyQuery.data.collections_by_method.map((row) => (
+                        <tr key={row.method}>
+                          <td className="px-4 py-3 font-medium uppercase">{row.method}</td>
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {formatMoney(row.collected)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {formatMoney(row.refunded)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                            {formatMoney(row.net)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Card.Content>
+              </Card>
+            </div>
           </>
         ) : null}
       </Tabs.Panel>
@@ -143,6 +176,7 @@ export function ReportsPage() {
                         <th className="px-4 py-3 font-medium">Status</th>
                         <th className="px-4 py-3 text-right font-medium">Expected</th>
                         <th className="px-4 py-3 text-right font-medium">Net Paid</th>
+                        <th className="px-4 py-3 font-medium">Settlement</th>
                         <th className="px-4 py-3 text-right font-medium">Outstanding</th>
                       </tr>
                     </thead>
@@ -167,6 +201,13 @@ export function ReportsPage() {
                           </td>
                           <td className="px-4 py-3 text-right tabular-nums">
                             {formatMoney(item.net_paid)}
+                          </td>
+                          <td className="w-36 px-4 py-3">
+                            <ProgressMeterBar
+                              value={Number(item.net_paid)}
+                              max={Number(item.expected_amount)}
+                              color="#2563eb"
+                            />
                           </td>
                           <td className="px-4 py-3 text-right font-semibold tabular-nums text-warning">
                             {formatMoney(item.outstanding_balance)}
@@ -229,27 +270,53 @@ export function ReportsPage() {
                 value={String(occQuery.data.total_room_nights_available)}
               />
             </div>
-            <Card>
-              <Card.Header>
-                <Card.Title className="text-sm">Bookings by Status</Card.Title>
-              </Card.Header>
-              <Card.Content className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {Object.entries(occQuery.data.bookings_by_status).map(([status, count]) => (
-                  <div
-                    key={status}
-                    className="rounded-lg border border-separator px-3 py-2 text-center"
-                  >
-                    <div className="text-[11px] uppercase text-muted">
-                      {status.replace('_', ' ')}
-                    </div>
-                    <div className="mt-0.5 text-lg font-semibold tabular-nums">{count}</div>
-                  </div>
-                ))}
-                {Object.keys(occQuery.data.bookings_by_status).length === 0 && (
-                  <p className="col-span-full text-sm text-muted">No bookings in this window.</p>
-                )}
-              </Card.Content>
-            </Card>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <Card>
+                <Card.Header>
+                  <Card.Title className="text-sm">Occupancy Gauge</Card.Title>
+                  <Card.Description>
+                    {occQuery.data.from_date} → {occQuery.data.to_date}
+                  </Card.Description>
+                </Card.Header>
+                <Card.Content className="flex items-center justify-center py-4">
+                  <RadialGaugeChart
+                    value={occQuery.data.total_room_nights_booked}
+                    max={occQuery.data.total_room_nights_available}
+                    label="Occupancy"
+                    sublabel={`${occQuery.data.total_room_nights_booked} / ${occQuery.data.total_room_nights_available} room-nights`}
+                    size={156}
+                  />
+                </Card.Content>
+              </Card>
+
+              <Card className="lg:col-span-2">
+                <Card.Header>
+                  <Card.Title className="text-sm">Bookings by Status</Card.Title>
+                  <Card.Description>Volume distribution across the selected window</Card.Description>
+                </Card.Header>
+                <Card.Content>
+                  <RoundedColumnChart
+                    segments={Object.entries(occQuery.data.bookings_by_status).map(
+                      ([status, count]) => ({
+                        id: status,
+                        label: status.replace('_', ' '),
+                        value: count,
+                        color:
+                          status === 'checked_in'
+                            ? '#16a34a'
+                            : status === 'confirmed'
+                              ? '#2563eb'
+                              : status === 'pending'
+                                ? '#d97706'
+                                : status === 'cancelled' || status === 'no_show'
+                                  ? '#dc2626'
+                                  : '#64748b'
+                      })
+                    )}
+                  />
+                </Card.Content>
+              </Card>
+            </div>
           </>
         ) : null}
       </Tabs.Panel>

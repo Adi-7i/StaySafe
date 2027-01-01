@@ -4,6 +4,7 @@ API-first single-hotel modular monolith backend for **StayEasy**, developed by C
 
 - Architecture guide: [docs/architecture.md](docs/architecture.md)
 - Database engineering guide: [docs/database.md](docs/database.md)
+- Desktop clients guide: [docs/desktop-apps.md](docs/desktop-apps.md)
 
 ## Technology Stack
 
@@ -65,7 +66,9 @@ uv run pytest -m postgres   # Requires STAYEASY_TEST_DATABASE_URL targeting 'sta
 ## Current Status & Blockers
 
 - **Implemented & unit/HTTP verified:** Phase 01 domain foundation, Phase 02 core architecture, and Phase 03 database engineering code (config validation, pooling, `unit_of_work`, idempotent bootstrap script, test DB identity guard, single-property `hotel_id` FKs, sanitized DB error mapping, Alembic migration `0001`, PostgreSQL integration test suite).
+- **Desktop clients added (see [docs/desktop-apps.md](docs/desktop-apps.md)):**
+  - `desktop/` — Electron 35 + React 19 + TypeScript + Tailwind CSS v4 + HeroUI v3 app (`typecheck`, 12 Vitest tests, and `electron-vite build` verified).
+  - `desktop-win/` — Native C# WinUI 3 unpackaged app (`.NET 10`, `StayEasy.Core` + `StayEasy.Desktop` + `StayEasy.Tests`). Scaffolded and ready; NuGet restore/build pending root CA trust in this shell (`NU1301: PartialChain`).
 - **Blocked (requires local `.env` configuration):** Creating `stayeasy` and `stayeasy_test` on the user's VPS, configuring least-privilege roles, applying Alembic migrations live, and executing `pytest -m postgres`.
 - **Deferred:** Git initialization and pre-commit hook installation.
-- **Out of scope:** Billing, GST invoices, extra services, frontend/desktop apps, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, production deployment.
-# StaySafe
+- **Out of scope:** Billing, GST invoices, extra services, local/Docker PostgreSQL, SQLite, Redis/Celery/microservices, production deployment.

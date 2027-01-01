@@ -77,7 +77,7 @@ const PAGE_TITLES: Record<string, string> = {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, logout, hasPermission, hasAnyPermission } = useAuth()
+  const { user, isPreviewMode, logout, hasPermission, hasAnyPermission } = useAuth()
   const { resolvedTheme, toggleTheme } = useAppTheme()
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
@@ -207,6 +207,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-separator bg-surface px-6">
           <h1 className="text-base font-semibold tracking-tight">{pageTitle}</h1>
           <div className="flex items-center gap-3">
+            {isPreviewMode && (
+              <Chip size="sm" variant="soft" color="accent">
+                Preview Mode (Mock Data)
+              </Chip>
+            )}
             <Chip size="sm" variant="soft" color={healthStatus.color}>
               {healthStatus.label}
             </Chip>
