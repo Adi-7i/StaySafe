@@ -241,6 +241,12 @@ curl --fail --show-error --output /dev/null http://127.0.0.1:8000/openapi.json
 
 Liveness confirms that the app responds. Readiness confirms database connectivity, while section 8 verifies migration compatibility. Root aliases `/health/live` and `/health/ready` are also available. A05 exercised startup on a spare loopback port. Stop at section 18 if readiness fails.
 
+### Check the API in Postman
+
+1. With liveness and readiness passing, import the [collection](postman/StayEasy_V1.1.1.postman_collection.json) and [development environment](postman/StayEasy_Development.postman_environment.json) into the existing Postman client.
+2. Select **StayEasy Development** and verify `http://127.0.0.1:8000` and `/api/v1`. Run **A — Read-Only API Smoke Test**. For the authenticated requests, complete section 9 if needed, then enter the credentials locally and send **Sign in as administrator**.
+3. For account, room, banquet, security and payment workflows that write data, start and verify the isolated server described in the [Postman usage guide](postman/POSTMAN_GUIDE.md). Run one ordered workflow at a time and clear local credentials afterward.
+
 ## 12 Sign in and create staff
 
 After both health checks succeed, open Swagger at `http://127.0.0.1:8000/docs` when docs are enabled. Use an approved client to submit `POST /api/v1/auth/login` and put the returned session token in the `Authorization: Bearer` header for `GET /api/v1/auth/me`. Verify the account, role and effective permissions. The following bodies show the implemented fields. Replace placeholders only in the secure client.

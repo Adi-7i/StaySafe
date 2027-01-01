@@ -1,0 +1,15 @@
+[
+  {
+    "sample_guest_name": "Asha Postman Fixture",
+    "sample_contact_email": "guest@example.invalid",
+    "sample_phone": "+910000000000",
+    "sample_property_city": "Pune",
+    "sample_currency": "INR",
+    "sample_room_nightly_rate": "100.25",
+    "sample_room_advance": "25.10",
+    "sample_banquet_event_name": "Postman training workshop",
+    "sample_banquet_guest_count": 30,
+    "sample_banquet_agreed_charge": "100.00",
+    "sample_reason": "Synthetic QA scenario"
+  }
+]
