@@ -31,9 +31,33 @@ _TAG_NOTES = {
 }
 
 _OPERATION_NOTES = {
-    "/auth/login": "Use the returned bearer session until expires_at. Throttled login returns 429.",
+    "/auth/login": (
+        "Login requires active staff and normalized email. Use the returned bearer until "
+        "expires_at or revocation. Throttled login returns 429 with Retry-After."
+    ),
+    "/auth/logout": "Revokes the current bearer session. A later sign-in issues a new session.",
     "/auth/change-password": "Requires the caller's current password. Sign in again afterward.",
-    "/staff/{staff_id}/permissions": "A per-user deny takes priority over role grants.",
+    "/staff/{staff_id}/activate": "Reactivation preserves the role and password. Sign in again.",
+    "/staff/{staff_id}/deactivate": "Deactivation preserves account history and revokes sessions.",
+    "/staff/{staff_id}/reset-password": (
+        "Use HTTPS and an approved private handoff. Earlier sessions and passwords are invalidated."
+    ),
+    "/staff/{staff_id}/roles": (
+        "Assign only manager and receptionist roles. Changes revoke existing sessions."
+    ),
+    "/staff/{staff_id}/permissions": (
+        "A per-user deny takes priority. Allow requires an approved and configured role grant."
+    ),
+    "/staff/{staff_id}/revoke-sessions": (
+        "Administrators may revoke their own sessions or sessions of non-administrative staff. "
+        "A subsequent valid sign-in can issue a new session."
+    ),
+    "/roles/{role_code}/permissions": (
+        "Only manager and receptionist roles can change. Additions must match the approved policy."
+    ),
+    "/audit-logs": (
+        "Account and authorization events require the admin role, staff.read, and audit.read."
+    ),
     "/rooms/{room_id}/operational-condition": "This change does not rewrite physical occupancy.",
     "/reservations/{booking_id}/check-in": "Requires an eligible reservation and available room.",
     "/stays/{stay_id}/transfer-room": (
@@ -108,6 +132,20 @@ _OPERATION_NOTES = {
     "/banquet/reports/outstanding-balances": (
         "Customer filtering and customer details require banquet.customers.read."
     ),
+}
+
+_ACCOUNT_METHOD_NOTES = {
+    ("/staff", "GET"): (
+        "Orders by full name then account UUID. Search matches a name or login-email substring."
+    ),
+    ("/staff", "POST"): (
+        "Creates an active manager or receptionist. The normalized email must be unique. "
+        "A duplicate returns 409. Passwords use the configured policy and a private handoff."
+    ),
+    (
+        "/staff/{staff_id}",
+        "PATCH",
+    ): "Send only full_name. Use the dedicated lifecycle routes for security changes.",
 }
 
 _ERROR_EXAMPLES = {
@@ -233,6 +271,22 @@ def _add_response_examples(
                     }
                 },
             )
+        if (
+            ref == "ErrorResponse"
+            and path == "/staff"
+            and status == "409"
+            and "requestBody" in operation
+        ):
+            media.setdefault(
+                "example",
+                {
+                    "error": {
+                        "code": "duplicate_email",
+                        "message": "A staff account with this email already exists.",
+                        "correlation_id": "example-request",
+                    }
+                },
+            )
         required = schemas.get(ref, {}).get("required", [])
         if set(required) == {"items", "total", "limit", "offset"}:
             media.setdefault("example", {"items": [], "total": 0, "limit": 25, "offset": 0})
@@ -276,6 +330,8 @@ def install_openapi_contract(app: FastAPI, api_prefix: str) -> None:
                 if note := _TAG_NOTES.get(operation["tags"][0]):
                     parts.append(note)
                 if note := _OPERATION_NOTES.get(relative_path):
+                    parts.append(note)
+                if note := _ACCOUNT_METHOD_NOTES.get((relative_path, method)):
                     parts.append(note)
                 has_replay = not relative_path.startswith("/banquet/") and any(
                     p["name"] == "Idempotency-Key" for p in operation.get("parameters", [])

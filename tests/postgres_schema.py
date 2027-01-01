@@ -7,11 +7,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from time import sleep
+from typing import Any, cast
 
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
+from psycopg import OperationalError
 from sqlalchemy import Connection, Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
@@ -38,6 +40,7 @@ def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str
     namespace, role = quote(schema), quote(runtime_role)
     connection.exec_driver_sql(f"GRANT USAGE ON SCHEMA {namespace} TO {role}")
     insert_only = {
+        "admin_bootstrap_state",
         "audit_logs",
         "banquet_financial_accounts",
         "banquet_financial_entries",
@@ -51,6 +54,7 @@ def _grant_runtime_access(connection: Connection, schema: str, runtime_role: str
         "booking_occupants",
         "login_attempts",
         "role_permissions",
+        "staff_permission_overrides",
         "staff_roles",
         "staff_sessions",
     }
@@ -80,7 +84,7 @@ def make_test_engine(url: str, *, search_path: str, pool_size: int = 3) -> Engin
         f"-c search_path={search_path} -c statement_timeout={statement_timeout}"
         f" -c lock_timeout={statement_timeout // 2}"
     )
-    return create_engine(
+    engine = create_engine(
         normalized,
         connect_args=options,
         hide_parameters=True,
@@ -88,6 +92,19 @@ def make_test_engine(url: str, *, search_path: str, pool_size: int = 3) -> Engin
         max_overflow=0,
         pool_timeout=3 if pool_size > 1 else 1,
     )
+
+    @event.listens_for(engine, "do_connect")
+    def connect(dialect: Any, _record: Any, args: list[Any], kwargs: dict[str, Any]) -> Any:
+        for attempt in range(3):
+            try:
+                return dialect.connect(*args, **kwargs)
+            except OperationalError as exc:
+                # Retry a lost handshake, before a session can run any statement.
+                if attempt == 2 or "server closed the connection unexpectedly" not in str(exc):
+                    raise
+                sleep(0.25 * (attempt + 1))
+
+    return engine
 
 
 def _verify_database(connection: Connection, database: str) -> None:
@@ -129,13 +146,13 @@ def _cleanup_run_schema(engine: Engine, *, database: str, schema: str, schema_oi
     for attempt in range(3):
         try:
             with engine.begin() as connection:
-                if attempt and not connection.scalar(
+                if not connection.scalar(
                     text(
                         "SELECT EXISTS (SELECT FROM pg_catalog.pg_namespace WHERE nspname = :name)"
                     ),
                     {"name": schema},
                 ):
-                    # The previous commit may have succeeded before the connection was lost.
+                    # Creation may have rolled back, or a lost cleanup commit may have succeeded.
                     return
                 _drop_run_schema(
                     connection, database=database, schema=schema, schema_oid=schema_oid
@@ -163,6 +180,18 @@ def configure_isolated_engine(
             )
         finally:
             connection.rollback()
+
+
+def run_isolated_migration_sql(connection: Connection, cfg: Config, target: str) -> None:
+    """Render through the guarded Alembic test target and execute as a single transaction batch."""
+    output = io.StringIO()
+    cfg.output_buffer = output
+    command.upgrade(cfg, target, sql=True)
+    driver = connection.connection.driver_connection
+    if driver is None:
+        raise RuntimeError("Isolated migration needs an open psycopg connection.")
+    with driver.cursor() as cursor:
+        cursor.execute(output.getvalue(), prepare=False)
 
 
 @contextmanager
@@ -202,21 +231,19 @@ def isolated_postgres(
             ):
                 raise RuntimeError("The configured test schema owner needs CREATE on the database.")
             connection.execute(CreateSchema(schema))
-            created_oid = cast(
+            schema_oid = cast(
                 int,
                 connection.execute(
                     text("SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = :schema"),
                     {"schema": schema},
                 ).scalar_one(),
             )
-        schema_oid = created_oid
         configure_isolated_engine(isolated, database=database, schema=schema, schema_oid=schema_oid)
         if empty:
             yield SchemaConnections(owner=isolated, runtime=isolated)
             return
         with isolated.begin() as connection:
-            output = io.StringIO()
-            cfg = Config("alembic.ini", output_buffer=output)
+            cfg = Config("alembic.ini")
             cfg.cmd_opts = Namespace(x=["target=test"])
             cfg.attributes.update(
                 connection=connection,
@@ -225,13 +252,7 @@ def isolated_postgres(
                 test_schema_oid=schema_oid,
             )
             target = "0008_phase10_reporting" if online_migration else "head"
-            command.upgrade(cfg, target, sql=True)
-            # Execute Alembic's DDL as one batch. The existing transaction owns commit/rollback.
-            driver = connection.connection.driver_connection
-            if driver is None:
-                raise RuntimeError("Isolated migration needs an open psycopg connection.")
-            with driver.cursor() as cursor:
-                cursor.execute(output.getvalue(), prepare=False)
+            run_isolated_migration_sql(connection, cfg, target)
             if online_migration:
                 command.upgrade(cfg, "head")
             assert set(Base.metadata.tables).issubset(

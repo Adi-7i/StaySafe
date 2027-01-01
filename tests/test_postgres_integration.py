@@ -38,10 +38,18 @@ from stayeasy.core.constants import (
     StaffRole,
 )
 from stayeasy.core.database import DatabaseManager, unit_of_work
+from stayeasy.core.security import hash_password
 from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.bootstrap import bootstrap_initial_admin
-from stayeasy.modules.accounts.models import LoginAttempt, StaffSession, StaffUser
+from stayeasy.modules.accounts.bootstrap_target import BOOTSTRAP_REVISION
+from stayeasy.modules.accounts.models import (
+    LoginAttempt,
+    Role,
+    StaffRoleAssignment,
+    StaffSession,
+    StaffUser,
+)
 from stayeasy.modules.audit.models import AuditLog
 from stayeasy.modules.bookings.models import Booking, RoomAllocation, Stay, StayRoomAssignment
 from stayeasy.modules.guests.models import Guest
@@ -77,9 +85,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
             text("SELECT extname FROM pg_extension WHERE extname = 'btree_gist'")
         ).scalar_one_or_none()
         assert ext == "btree_gist"
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0014_banquet_reporting"
-        )
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == BOOTSTRAP_REVISION
         assert "public" not in conn.scalar(text("SELECT current_schemas(true)"))
         guards = conn.execute(
             text(
@@ -97,6 +103,7 @@ def test_postgres_connectivity_version_and_schema(migrated_test_engine: Engine) 
                 "payments",
                 "financial_adjustments",
                 "audit_logs",
+                "admin_bootstrap_state",
                 "banquet_financial_accounts",
                 "banquet_financial_entries",
             )
@@ -1158,19 +1165,34 @@ def test_concurrent_discounts_and_payment_competing_with_checkout(
         assert session.scalars(select(Payment.amount)).all() == [Decimal("30.25")]
 
 
-def test_concurrent_demote_and_deactivate_preserve_last_admin(
+def test_concurrent_demote_and_deactivate_protect_both_administrators(
     operational_api: tuple[Client, date, list[str]], migrated_test_engine: Engine
 ) -> None:
     client, _, _ = operational_api
     first = client.get("auth/me").json()["id"]
     email = "phase11-second-admin@example.invalid"
     password = f"Synthetic!{uuid.uuid4().hex}"
-    created = client.post(
-        "staff",
-        json={"email": email, "password": password, "full_name": "Second Admin", "role": "admin"},
-    )
-    assert created.status_code == 201
-    second = created.json()["id"]
+    # A historically provisioned second administrator is protected as well.
+    with Session(migrated_test_engine) as db, unit_of_work(db):
+        role = db.scalars(select(Role).where(Role.code == StaffRole.ADMIN)).one()
+        second = str(uuid.uuid4())
+        db.add(
+            StaffUser(
+                id=uuid.UUID(second),
+                email=email,
+                full_name="Second Admin",
+                role=StaffRole.ADMIN,
+                password_hash=hash_password(
+                    password, memory_cost_kib=8192, time_cost=1, parallelism=1
+                ),
+            )
+        )
+        db.flush()
+        db.add(
+            StaffRoleAssignment(
+                staff_user_id=uuid.UUID(second), role_id=role.id, assigned_at=utc_now()
+            )
+        )
     login = client.post("auth/login", json={"email": email, "password": password})
     assert login.status_code == 200
     second_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -1178,13 +1200,12 @@ def test_concurrent_demote_and_deactivate_preserve_last_admin(
         lambda: client.put(f"staff/{second}/roles", json={"roles": ["manager"]}),
         lambda: client.post(f"staff/{first}/deactivate", headers=second_auth),
     )
-    assert 200 in [r.status_code for r in results]
-    assert all(r.status_code in (200, 401, 403, 409) for r in results)
+    assert [response.status_code for response in results] == [403, 403]
     with Session(migrated_test_engine) as session:
         surviving = session.scalars(
             select(StaffUser.id).where(StaffUser.is_active, StaffUser.role == StaffRole.ADMIN)
         ).all()
-        assert len(surviving) == 1
+        assert set(surviving) == {uuid.UUID(first), uuid.UUID(second)}
 
 
 def test_concurrent_first_login_failures_count_both_attempts(

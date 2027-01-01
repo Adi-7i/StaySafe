@@ -365,11 +365,13 @@
         "type": "object"
       },
       "AssignRolesRequest": {
+        "additionalProperties": false,
         "properties": {
           "roles": {
             "items": {
               "$ref": "#/components/schemas/StaffRole"
             },
+            "maxItems": 3,
             "minItems": 1,
             "title": "Roles",
             "type": "array"
@@ -2483,18 +2485,21 @@
         "type": "object"
       },
       "ChangePasswordRequest": {
+        "additionalProperties": false,
         "properties": {
           "current_password": {
             "maxLength": 256,
             "minLength": 1,
             "title": "Current Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           },
           "new_password": {
             "maxLength": 256,
             "minLength": 1,
             "title": "New Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
@@ -8364,7 +8369,8 @@
             "maxLength": 256,
             "minLength": 1,
             "title": "Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
@@ -10015,11 +10021,11 @@
         "title": "PageResponse[SearchResult]",
         "type": "object"
       },
-      "PageResponse_StaffUserResponse_": {
+      "PageResponse_StaffAccountResponse_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/StaffUserResponse"
+              "$ref": "#/components/schemas/StaffAccountResponse"
             },
             "title": "Items",
             "type": "array"
@@ -10046,7 +10052,7 @@
           "limit",
           "offset"
         ],
-        "title": "PageResponse[StaffUserResponse]",
+        "title": "PageResponse[StaffAccountResponse]",
         "type": "object"
       },
       "PageResponse_StayDetailResponse_": {
@@ -10084,12 +10090,14 @@
         "type": "object"
       },
       "PasswordResetRequest": {
+        "additionalProperties": false,
         "properties": {
           "new_password": {
             "maxLength": 256,
             "minLength": 1,
             "title": "New Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           }
         },
         "required": [
@@ -10736,6 +10744,7 @@
         "type": "string"
       },
       "PermissionOverrideRequest": {
+        "additionalProperties": false,
         "properties": {
           "effect": {
             "enum": [
@@ -12121,6 +12130,7 @@
         "type": "object"
       },
       "RolePermissionsUpdateRequest": {
+        "additionalProperties": false,
         "properties": {
           "permissions": {
             "items": {
@@ -13448,6 +13458,58 @@
         "title": "SessionsRevokedResponse",
         "type": "object"
       },
+      "StaffAccountResponse": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/StaffRole"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/StaffRole"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "full_name",
+          "role",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "StaffAccountResponse",
+        "type": "object"
+      },
       "StaffRole": {
         "description": "Built-in staff roles (detailed permission matrix pending confirmation).",
         "enum": [
@@ -13459,6 +13521,7 @@
         "type": "string"
       },
       "StaffUserCreate": {
+        "additionalProperties": false,
         "properties": {
           "email": {
             "maxLength": 255,
@@ -13475,7 +13538,8 @@
             "maxLength": 256,
             "minLength": 1,
             "title": "Password",
-            "type": "string"
+            "type": "string",
+            "writeOnly": true
           },
           "role": {
             "$ref": "#/components/schemas/StaffRole",
@@ -13487,6 +13551,8 @@
                 "items": {
                   "$ref": "#/components/schemas/StaffRole"
                 },
+                "maxItems": 3,
+                "minItems": 1,
                 "type": "array"
               },
               {
@@ -13593,50 +13659,26 @@
           "full_name",
           "role",
           "is_active",
-          "last_login_at",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "last_login_at"
         ],
         "title": "StaffUserResponse",
         "type": "object"
       },
       "StaffUserUpdate": {
+        "additionalProperties": false,
         "properties": {
           "full_name": {
-            "anyOf": [
-              {
-                "maxLength": 150,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StaffRole"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "maxLength": 150,
+            "minLength": 2,
+            "title": "Full Name",
+            "type": "string"
           }
         },
+        "required": [
+          "full_name"
+        ],
         "title": "StaffUserUpdate",
         "type": "object"
       },
@@ -15001,7 +15043,7 @@
   "paths": {
     "/api/v1/audit-logs": {
       "get": {
-        "description": "List audit logs.\n\nOnly permitted target types are visible. Audit values are redacted.\n\nQuery options include `action`, `actor_id`, `target_id`, `target_type`.\n\nUse `limit` and a zero-based `offset` to page through results.\n\nRequires an active staff bearer session. All permissions required from `audit.read`.",
+        "description": "List audit logs.\n\nOnly permitted target types are visible. Audit values are redacted.\n\nAccount and authorization events require the admin role, staff.read, and audit.read.\n\nQuery options include `action`, `actor_id`, `target_id`, `target_type`.\n\nUse `limit` and a zero-based `offset` to page through results.\n\nRequires an active staff bearer session. All permissions required from `audit.read`.",
         "operationId": "get_audit_logs_api_v1_audit_logs_get",
         "parameters": [
           {
@@ -15578,7 +15620,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "description": "Authenticate a staff member with Argon2id and issue an opaque bearer session.\n\nPermissions are resolved live. Responses omit password hashes.\n\nUse the returned bearer session until expires_at. Throttled login returns 429.\n\nPublic endpoint.",
+        "description": "Authenticate a staff member with Argon2id and issue an opaque bearer session.\n\nPermissions are resolved live. Responses omit password hashes.\n\nLogin requires active staff and normalized email. Use the returned bearer until expires_at or revocation. Throttled login returns 429 with Retry-After.\n\nPublic endpoint.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -15835,7 +15877,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "description": "Revoke the caller's active session token.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session.",
+        "description": "Revoke the caller's active session token.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRevokes the current bearer session. A later sign-in issues a new session.\n\nRequires an active staff bearer session.",
         "operationId": "logout_api_v1_auth_logout_post",
         "responses": {
           "204": {
@@ -48916,7 +48958,7 @@
     },
     "/api/v1/permissions": {
       "get": {
-        "description": "List granular permission catalog.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `roles.read`.",
+        "description": "List granular permission catalog.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `roles.read`.",
         "operationId": "read_permissions_api_v1_permissions_get",
         "responses": {
           "200": {
@@ -49141,10 +49183,15 @@
         "x-stayeasy-access": {
           "authentication": "bearer",
           "default_roles": [
-            "manager",
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -56058,7 +56105,7 @@
     },
     "/api/v1/roles": {
       "get": {
-        "description": "List RBAC roles with assigned permissions.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `roles.read`.",
+        "description": "List RBAC roles with assigned permissions.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `roles.read`.",
         "operationId": "read_roles_api_v1_roles_get",
         "responses": {
           "200": {
@@ -56283,10 +56330,15 @@
         "x-stayeasy-access": {
           "authentication": "bearer",
           "default_roles": [
-            "manager",
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -56299,7 +56351,7 @@
     },
     "/api/v1/roles/{role_code}/permissions": {
       "put": {
-        "description": "Replace permissions assigned to a role.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `roles.manage`.",
+        "description": "Replace permissions assigned to a role.\n\nPermissions are resolved live. Responses omit password hashes.\n\nOnly manager and receptionist roles can change. Additions must match the approved policy.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `roles.manage`.",
         "operationId": "put_role_permissions_api_v1_roles__role_code__permissions_put",
         "parameters": [
           {
@@ -56544,6 +56596,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -60763,10 +60821,11 @@
     },
     "/api/v1/staff": {
       "get": {
-        "description": "List staff accounts.\n\nPermissions are resolved live. Responses omit password hashes.\n\nQuery options include `is_active`, `q`, `role`.\n\nUse `limit` and a zero-based `offset` to page through results.\n\nRequires an active staff bearer session. All permissions required from `staff.read`.",
+        "description": "List staff accounts.\n\nPermissions are resolved live. Responses omit password hashes.\n\nOrders by full name then account UUID. Search matches a name or login-email substring.\n\nQuery options include `is_active`, `q`, `role`.\n\nUse `limit` and a zero-based `offset` to page through results.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.read`.",
         "operationId": "list_staff_api_v1_staff_get",
         "parameters": [
           {
+            "description": "Filter by effective account status.",
             "in": "query",
             "name": "is_active",
             "required": false,
@@ -60779,10 +60838,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Filter by effective account status.",
               "title": "Is Active"
             }
           },
           {
+            "description": "Filter by assigned canonical role.",
             "in": "query",
             "name": "role",
             "required": false,
@@ -60795,10 +60856,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Filter by assigned canonical role.",
               "title": "Role"
             }
           },
           {
+            "description": "Search display name or login email.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -60812,6 +60875,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Search display name or login email.",
               "title": "Q"
             }
           },
@@ -60850,7 +60914,7 @@
                   "total": 0
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/PageResponse_StaffUserResponse_"
+                  "$ref": "#/components/schemas/PageResponse_StaffAccountResponse_"
                 }
               }
             },
@@ -61064,10 +61128,15 @@
         "x-stayeasy-access": {
           "authentication": "bearer",
           "default_roles": [
-            "manager",
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -61078,7 +61147,7 @@
         }
       },
       "post": {
-        "description": "Create staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.create`.",
+        "description": "Create staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nCreates an active manager or receptionist. The normalized email must be unique. A duplicate returns 409. Passwords use the configured policy and a private handoff.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.create`.",
         "operationId": "create_staff_api_v1_staff_post",
         "requestBody": {
           "content": {
@@ -61095,7 +61164,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -61209,6 +61278,13 @@
           "409": {
             "content": {
               "application/json": {
+                "example": {
+                  "error": {
+                    "code": "duplicate_email",
+                    "correlation_id": "example-request",
+                    "message": "A staff account with this email already exists."
+                  }
+                },
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
@@ -61313,6 +61389,12 @@
           ],
           "requirements": [
             {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
+            {
               "mode": "all_permissions",
               "values": [
                 "staff.create"
@@ -61324,7 +61406,7 @@
     },
     "/api/v1/staff/{staff_id}": {
       "get": {
-        "description": "Get staff account profile.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.read`.",
+        "description": "Get staff account profile.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.read`.",
         "operationId": "read_staff_api_v1_staff__staff_id__get",
         "parameters": [
           {
@@ -61343,7 +61425,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -61557,10 +61639,15 @@
         "x-stayeasy-access": {
           "authentication": "bearer",
           "default_roles": [
-            "manager",
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -61571,7 +61658,7 @@
         }
       },
       "patch": {
-        "description": "Update staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.update`.",
+        "description": "Update staff display name.\n\nPermissions are resolved live. Responses omit password hashes.\n\nSend only full_name. Use the dedicated lifecycle routes for security changes.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.update`.",
         "operationId": "update_staff_api_v1_staff__staff_id__patch",
         "parameters": [
           {
@@ -61600,7 +61687,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -61807,7 +61894,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Update staff account",
+        "summary": "Update staff display name",
         "tags": [
           "Authentication & Staff"
         ],
@@ -61817,6 +61904,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -61829,7 +61922,7 @@
     },
     "/api/v1/staff/{staff_id}/activate": {
       "post": {
-        "description": "Activate staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.activate`.",
+        "description": "Reactivate a manager or receptionist account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nReactivation preserves the role and password. Sign in again.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.activate`.",
         "operationId": "activate_staff_api_v1_staff__staff_id__activate_post",
         "parameters": [
           {
@@ -61848,7 +61941,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -62055,7 +62148,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Activate staff account",
+        "summary": "Reactivate a manager or receptionist account",
         "tags": [
           "Authentication & Staff"
         ],
@@ -62065,6 +62158,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -62077,7 +62176,7 @@
     },
     "/api/v1/staff/{staff_id}/deactivate": {
       "post": {
-        "description": "Deactivate staff account and revoke sessions.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.deactivate`.",
+        "description": "Deactivate a manager or receptionist account and revoke sessions.\n\nPermissions are resolved live. Responses omit password hashes.\n\nDeactivation preserves account history and revokes sessions.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.deactivate`.",
         "operationId": "deactivate_staff_api_v1_staff__staff_id__deactivate_post",
         "parameters": [
           {
@@ -62096,7 +62195,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -62303,7 +62402,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Deactivate staff account and revoke sessions",
+        "summary": "Deactivate a manager or receptionist account and revoke sessions",
         "tags": [
           "Authentication & Staff"
         ],
@@ -62313,6 +62412,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -62325,7 +62430,7 @@
     },
     "/api/v1/staff/{staff_id}/permissions": {
       "put": {
-        "description": "Set per-user permission override.\n\nPermissions are resolved live. Responses omit password hashes.\n\nA per-user deny takes priority over role grants.\n\nRequires an active staff bearer session. All permissions required from `roles.manage`.",
+        "description": "Set per-user permission override.\n\nPermissions are resolved live. Responses omit password hashes.\n\nA per-user deny takes priority. Allow requires an approved and configured role grant.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `roles.manage`.",
         "operationId": "override_permission_api_v1_staff__staff_id__permissions_put",
         "parameters": [
           {
@@ -62354,7 +62459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -62572,6 +62677,12 @@
           ],
           "requirements": [
             {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
+            {
               "mode": "all_permissions",
               "values": [
                 "roles.manage"
@@ -62583,7 +62694,7 @@
     },
     "/api/v1/staff/{staff_id}/reset-password": {
       "post": {
-        "description": "Administrator-controlled staff password reset.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.reset_password`.",
+        "description": "Reset a manager or receptionist password.\n\nPermissions are resolved live. Responses omit password hashes.\n\nUse HTTPS and an approved private handoff. Earlier sessions and passwords are invalidated.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.reset_password`.",
         "operationId": "reset_password_api_v1_staff__staff_id__reset_password_post",
         "parameters": [
           {
@@ -62819,7 +62930,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Administrator-controlled staff password reset",
+        "summary": "Reset a manager or receptionist password",
         "tags": [
           "Authentication & Staff"
         ],
@@ -62829,6 +62940,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [
@@ -62841,7 +62958,7 @@
     },
     "/api/v1/staff/{staff_id}/revoke-sessions": {
       "post": {
-        "description": "Revoke all active sessions for a staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `staff.revoke_sessions`.",
+        "description": "Revoke all active sessions for a staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nAdministrators may revoke their own sessions or sessions of non-administrative staff. A subsequent valid sign-in can issue a new session.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `staff.revoke_sessions`.",
         "operationId": "revoke_sessions_api_v1_staff__staff_id__revoke_sessions_post",
         "parameters": [
           {
@@ -63078,6 +63195,12 @@
           ],
           "requirements": [
             {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
+            {
               "mode": "all_permissions",
               "values": [
                 "staff.revoke_sessions"
@@ -63089,7 +63212,7 @@
     },
     "/api/v1/staff/{staff_id}/roles": {
       "put": {
-        "description": "Replace roles assigned to a staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nRequires an active staff bearer session. All permissions required from `roles.manage`.",
+        "description": "Replace roles assigned to a staff account.\n\nPermissions are resolved live. Responses omit password hashes.\n\nAssign only manager and receptionist roles. Changes revoke existing sessions.\n\nRequires an active staff bearer session. Any role required from `admin`. All permissions required from `roles.manage`.",
         "operationId": "put_staff_roles_api_v1_staff__staff_id__roles_put",
         "parameters": [
           {
@@ -63118,7 +63241,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StaffUserResponse"
+                  "$ref": "#/components/schemas/StaffAccountResponse"
                 }
               }
             },
@@ -63335,6 +63458,12 @@
             "admin"
           ],
           "requirements": [
+            {
+              "mode": "any_role",
+              "values": [
+                "admin"
+              ]
+            },
             {
               "mode": "all_permissions",
               "values": [

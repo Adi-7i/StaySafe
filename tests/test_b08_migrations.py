@@ -1,9 +1,10 @@
 """Rehearse online migrations on guarded PostgreSQL schemas with synthetic history."""
 
 import json
+import uuid
 from argparse import Namespace
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from time import perf_counter
@@ -24,13 +25,33 @@ from stayeasy.core.constants import (
     AllocationStatus,
     BookingSource,
     BookingStatus,
+    ClimateType,
     PaymentMethod,
     PaymentType,
     StaffRole,
 )
+from stayeasy.core.db_guards import assert_ordinary_schema
+from stayeasy.core.exceptions import ConflictError
+from stayeasy.core.security import hash_password, verify_password
 from stayeasy.db_models import Base
-from stayeasy.modules.accounts.models import Role, StaffRoleAssignment, StaffUser
+from stayeasy.modules.accounts.bootstrap import check_initial_admin_available
+from stayeasy.modules.accounts.bootstrap_target import BOOTSTRAP_REVISION
+from stayeasy.modules.accounts.models import (
+    AdminBootstrapState,
+    Role,
+    StaffRoleAssignment,
+    StaffUser,
+)
+from stayeasy.modules.accounts.recovery import preview_admin_recovery
 from stayeasy.modules.audit.models import AuditLog
+from stayeasy.modules.banquet.allocation_models import BanquetReservation
+from stayeasy.modules.banquet.booking_models import (
+    BanquetBooking,
+    BanquetCustomer,
+    BookingState,
+    CustomerKind,
+)
+from stayeasy.modules.banquet.models import BanquetHall, EventType
 from stayeasy.modules.bookings.models import Booking, RoomAllocation, Stay, StayRoomAssignment
 from stayeasy.modules.guests.models import Guest
 from stayeasy.modules.hotel.models import Floor, Hotel, Room, RoomType
@@ -40,7 +61,9 @@ pytestmark = pytest.mark.postgres
 
 ORDINARY = "0008_phase10_reporting"
 V10 = "0009_phase11_ledger_audit_guard"
-HEAD = "0014_banquet_reporting"
+V11 = "0014_banquet_reporting"
+HEAD = BOOTSTRAP_REVISION
+_V11_PASSWORD = "Synthetic Migration Glacier 73!"
 LEGACY_TABLES = (
     "staff_users",
     "staff_roles",
@@ -57,6 +80,13 @@ LEGACY_TABLES = (
     "payments",
     "financial_adjustments",
     "audit_logs",
+)
+_V11_TABLES = (
+    "banquet_halls",
+    "event_types",
+    "banquet_customers",
+    "banquet_reservations",
+    "banquet_bookings",
 )
 
 
@@ -187,6 +217,81 @@ def _seed_room_history(connection: Connection) -> None:
         session.commit()
 
 
+def _seed_v11_history(connection: Connection) -> None:
+    with Session(connection) as session:
+        admin = session.scalars(select(StaffUser)).one()
+        hotel_id = session.scalars(select(Hotel.id)).one()
+        credential = hash_password(_V11_PASSWORD, time_cost=1, memory_cost_kib=8192, parallelism=1)
+        admin.password_hash = credential
+        manager = StaffUser(
+            email="rehearsal-manager@example.invalid",
+            full_name="Synthetic Manager",
+            password_hash=credential,
+            role=StaffRole.MANAGER,
+        )
+        session.add(manager)
+        session.flush()
+        manager_role = session.scalars(select(Role.id).where(Role.code == StaffRole.MANAGER)).one()
+        session.add(
+            StaffRoleAssignment(
+                staff_user_id=manager.id, role_id=manager_role, assigned_at=datetime.now(UTC)
+            )
+        )
+        hall = BanquetHall(
+            hotel_id=hotel_id,
+            code="A05",
+            name="Rehearsal Hall",
+            location="Fixture",
+            max_capacity=100,
+            climate_type=ClimateType.AC,
+            created_by_id=manager.id,
+            updated_by_id=manager.id,
+        )
+        customer = BanquetCustomer(
+            hotel_id=hotel_id,
+            kind=CustomerKind.INDIVIDUAL,
+            primary_name="Synthetic Customer",
+            phone="+12025550146",
+            created_by_id=manager.id,
+            updated_by_id=manager.id,
+        )
+        event = EventType(
+            hotel_id=hotel_id,
+            code="A05",
+            name="Rehearsal Event",
+            created_by_id=manager.id,
+            updated_by_id=manager.id,
+        )
+        reservation = BanquetReservation(
+            hotel_id=hotel_id, created_by_id=manager.id, updated_by_id=manager.id
+        )
+        session.add_all([hall, customer, event, reservation])
+        session.flush()
+        start = datetime(2030, 1, 1, 7, tzinfo=UTC)
+        session.add(
+            BanquetBooking(
+                id=reservation.id,
+                hotel_id=hotel_id,
+                hall_id=hall.id,
+                event_type_id=event.id,
+                customer_id=customer.id,
+                reference=f"BQT-2030-{uuid.uuid4().hex.upper()}",
+                event_name="Rehearsal Banquet",
+                source="DIRECT",
+                contact_snapshot={"primary": {}},
+                start_at=start,
+                end_at=start + timedelta(hours=2),
+                setup_minutes=15,
+                cleanup_minutes=15,
+                guest_count=30,
+                status=BookingState.PROVISIONAL,
+                created_by_id=manager.id,
+                updated_by_id=manager.id,
+            )
+        )
+        session.commit()
+
+
 def _verify_head(connection: Connection) -> None:
     assert connection.scalars(text("SELECT version_num FROM alembic_version")).all() == [HEAD]
     inspector = inspect(connection)
@@ -250,6 +355,7 @@ def _verify_head(connection: Connection) -> None:
         )
     )
     assert trigger_tables == {
+        "admin_bootstrap_state",
         "payments",
         "financial_adjustments",
         "audit_logs",
@@ -272,14 +378,16 @@ def _ordinary_state(connection: Connection) -> tuple[str, int]:
 
 
 @pytest.mark.parametrize(
-    "start", [None, V10, ORDINARY], ids=["fresh", "v10-repeat", "current-recovery"]
+    "start",
+    [None, V10, V11, ORDINARY],
+    ids=["fresh", "v10-repeat", "populated-v11", "current-recovery"],
 )
 def test_rehearse_online_migration(
     start: str | None, record_property: Callable[[str, object], None]
 ) -> None:
     assert APP_DATABASE_URL and MIGRATION_DATABASE_URL
     chain = list(ScriptDirectory.from_config(Config("alembic.ini")).walk_revisions())
-    assert len(chain) == 14 and chain[0].revision == HEAD
+    assert len(chain) == 15 and chain[0].revision == HEAD
     assert all(current.down_revision == parent.revision for current, parent in pairwise(chain))
     with isolated_postgres(
         APP_DATABASE_URL, migration_url=MIGRATION_DATABASE_URL, empty=True
@@ -287,13 +395,21 @@ def test_rehearse_online_migration(
         metrics = {}
         with isolated.owner.begin() as connection:
             ordinary = _ordinary_state(connection)
+            database = connection.scalar(text("SELECT current_database()"))
+            assert isinstance(database, str)
+            with pytest.raises(RuntimeError, match="only public"):
+                assert_ordinary_schema(connection, database=database)
             assert inspect(connection).get_table_names() == []
+            history_tables: tuple[str, ...] = LEGACY_TABLES
             if start:
                 begin = perf_counter()
                 command.upgrade(_config(connection), start)
                 metrics["reconstruct_seconds"] = round(perf_counter() - begin, 3)
                 _seed_room_history(connection)
-                before = _snapshot(connection, LEGACY_TABLES)
+                if start == V11:
+                    _seed_v11_history(connection)
+                    history_tables += _V11_TABLES
+                before = _snapshot(connection, history_tables)
                 assert connection.scalar(text("SELECT sum(amount) FROM payments")) == Decimal(
                     "100.25"
                 )
@@ -321,7 +437,7 @@ def test_rehearse_online_migration(
                     _many: bool,
                 ) -> None:
                     nonlocal reached_last_revision
-                    if "ADD COLUMN operating_open_minute" in statement:
+                    if "ON admin_bootstrap_state FOR EACH STATEMENT" in statement:
                         reached_last_revision = True
                         cursor.execute("SELECT 1 / 0")
 
@@ -343,8 +459,20 @@ def test_rehearse_online_migration(
             metrics["upgrade_seconds"] = round(perf_counter() - begin, 3)
             _verify_head(connection)
             if start:
-                assert _snapshot(connection, LEGACY_TABLES) == before
+                assert _snapshot(connection, history_tables) == before
             assert _ordinary_state(connection) == ordinary
+            if start == V11:
+                with Session(connection) as session:
+                    marker = session.scalars(select(AdminBootstrapState)).one()
+                    assert marker.source == "reconciled" and marker.prior_admin_count == 1
+                    original = session.scalars(
+                        select(StaffUser).where(StaffUser.role == StaffRole.ADMIN)
+                    ).one()
+                    recovery = preview_admin_recovery(session, original.email)
+                    assert recovery.user_id == original.id and recovery.is_active
+                    assert verify_password(_V11_PASSWORD, original.password_hash)
+                    with pytest.raises(ConflictError, match="initialization was already recorded"):
+                        check_initial_admin_available(session)
         if start == V10:
             with isolated.owner.begin() as connection:
                 tables = tuple(sorted(Base.metadata.tables))

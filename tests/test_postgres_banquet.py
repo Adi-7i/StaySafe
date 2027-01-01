@@ -25,6 +25,7 @@ from stayeasy.core.security import generate_opaque_token, hash_opaque_token
 from stayeasy.core.time import utc_now
 from stayeasy.db_models import Base
 from stayeasy.main import create_app
+from stayeasy.modules.accounts.bootstrap_target import BOOTSTRAP_REVISION
 from stayeasy.modules.accounts.models import (
     PermissionRecord,
     Role,
@@ -353,9 +354,7 @@ def test_banquet_database_constraints_and_permission_seed(banquet: BanquetFixtur
     )
     with banquet.owner.connect() as conn:
         inspector = inspect(conn)
-        assert (
-            conn.scalar(text("SELECT version_num FROM alembic_version")) == "0014_banquet_reporting"
-        )
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == BOOTSTRAP_REVISION
         for table_name in (
             "banquet_halls",
             "banquet_hall_layouts",

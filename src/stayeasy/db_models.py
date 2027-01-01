@@ -2,6 +2,7 @@
 
 from stayeasy.core.database import Base
 from stayeasy.modules.accounts.models import (
+    AdminBootstrapState,
     LoginAttempt,
     PermissionRecord,
     Role,
@@ -39,6 +40,7 @@ from stayeasy.modules.hotel.models import (
 from stayeasy.modules.payments.models import FinancialAdjustment, IdempotencyRecord, Payment
 
 __all__ = [
+    "AdminBootstrapState",
     "AuditLog",
     "BanquetAllocation",
     "BanquetBooking",

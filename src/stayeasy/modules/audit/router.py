@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from stayeasy.api.deps import DbSession, require_permissions
+from stayeasy.core.constants import StaffRole
 from stayeasy.core.pagination import PageResponse
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
@@ -24,6 +25,7 @@ from stayeasy.modules.banquet.models import (
 )
 
 router = APIRouter(prefix="/audit-logs", tags=["Audit"])
+_ACCOUNT_AUDIT_TARGETS = ("staff_user", "staff_session", "role", "endpoint")
 
 
 @router.get("", response_model=PageResponse[AuditLogResponse], summary="List audit logs")
@@ -71,6 +73,8 @@ def get_audit_logs(
         for target, permissions in banquet_permissions
         if not all(actor.has_permission(permission) for permission in permissions)
     )
+    if not (actor.has_role(StaffRole.ADMIN) and actor.has_permission(Permission.STAFF_READ)):
+        excluded += _ACCOUNT_AUDIT_TARGETS
     items, total = list_audit_logs(
         db,
         target_type=target_type,

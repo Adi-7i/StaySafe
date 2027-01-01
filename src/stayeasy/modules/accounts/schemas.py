@@ -17,9 +17,35 @@ def _normalize_email(value: str) -> str:
     return cleaned
 
 
+def normalize_staff_email(value: str) -> str:
+    email = _normalize_email(value)
+    local, _, domain = email.partition("@")
+    if (
+        not local
+        or "@" in domain
+        or any(not part for part in domain.split("."))
+        or any(char.isspace() or not char.isprintable() for char in email)
+    ):
+        raise ValueError("Invalid email address format.")
+    return email
+
+
+def normalize_staff_name(value: str) -> str:
+    name = value.strip()
+    if len(name) < 2 or not name.isprintable():
+        raise ValueError("Enter a valid staff name.")
+    return name
+
+
+class AccountMutation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
 class LoginRequest(BaseModel):
     email: str = Field(max_length=255)
-    password: str = Field(min_length=1, max_length=256)
+    password: str = Field(
+        min_length=1, max_length=256, repr=False, json_schema_extra={"writeOnly": True}
+    )
 
     @field_validator("email")
     @classmethod
@@ -34,47 +60,63 @@ class LoginResponse(BaseModel):
     user: "StaffUserResponse"
 
 
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=256)
-    new_password: str = Field(min_length=1, max_length=256)
+class ChangePasswordRequest(AccountMutation):
+    current_password: str = Field(
+        min_length=1, max_length=256, repr=False, json_schema_extra={"writeOnly": True}
+    )
+    new_password: str = Field(
+        min_length=1, max_length=256, repr=False, json_schema_extra={"writeOnly": True}
+    )
 
 
-class PasswordResetRequest(BaseModel):
-    new_password: str = Field(min_length=1, max_length=256)
+class PasswordResetRequest(AccountMutation):
+    new_password: str = Field(
+        min_length=1, max_length=256, repr=False, json_schema_extra={"writeOnly": True}
+    )
 
 
 class SessionsRevokedResponse(BaseModel):
     sessions_revoked: int = Field(ge=0)
 
 
-class StaffUserCreate(BaseModel):
+class StaffUserCreate(AccountMutation):
     email: str = Field(max_length=255)
     full_name: str = Field(min_length=2, max_length=150)
-    password: str = Field(min_length=1, max_length=256)
+    password: str = Field(
+        min_length=1, max_length=256, repr=False, json_schema_extra={"writeOnly": True}
+    )
     role: StaffRole = StaffRole.RECEPTIONIST
-    roles: list[StaffRole] | None = None
+    roles: list[StaffRole] | None = Field(default=None, min_length=1, max_length=3)
 
     @field_validator("email")
     @classmethod
     def check_email(cls, value: str) -> str:
-        return _normalize_email(value)
+        return normalize_staff_email(value)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        return normalize_staff_name(value)
 
 
-class StaffUserUpdate(BaseModel):
-    full_name: str | None = Field(default=None, min_length=2, max_length=150)
-    role: StaffRole | None = None
-    is_active: bool | None = None
+class StaffUserUpdate(AccountMutation):
+    full_name: str = Field(min_length=2, max_length=150)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        return normalize_staff_name(value)
 
 
-class AssignRolesRequest(BaseModel):
-    roles: list[StaffRole] = Field(min_length=1)
+class AssignRolesRequest(AccountMutation):
+    roles: list[StaffRole] = Field(min_length=1, max_length=3)
 
 
-class RolePermissionsUpdateRequest(BaseModel):
+class RolePermissionsUpdateRequest(AccountMutation):
     permissions: list[Permission]
 
 
-class PermissionOverrideRequest(BaseModel):
+class PermissionOverrideRequest(AccountMutation):
     permission: Permission
     effect: Literal["allow", "deny"]
 
@@ -99,7 +141,7 @@ class RoleResponse(BaseModel):
     permissions: list[str] = Field(default_factory=list)
 
 
-class StaffUserResponse(BaseModel):
+class StaffAccountResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -108,11 +150,14 @@ class StaffUserResponse(BaseModel):
     role: StaffRole
     roles: list[StaffRole] = Field(default_factory=list)
     is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class StaffUserResponse(StaffAccountResponse):
     last_login_at: datetime | None
     password_changed_at: datetime | None = None
     deactivated_at: datetime | None = None
-    created_at: datetime
-    updated_at: datetime
     effective_permissions: list[Permission] = Field(default_factory=list)
 
 
@@ -131,4 +176,4 @@ class AuthenticatedActor(BaseModel):
         return permission in self.permissions
 
     def has_role(self, role: StaffRole) -> bool:
-        return role in self.roles or role == self.role
+        return role in self.roles if self.roles else role == self.role
