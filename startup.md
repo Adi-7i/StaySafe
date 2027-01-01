@@ -229,7 +229,7 @@ uv run --locked uvicorn stayeasy.main:app --host 127.0.0.1 --port 8000 \
   --no-proxy-headers --no-access-log --reload --reload-dir src
 ```
 
-From a second terminal, check the service and documentation.
+Open `http://127.0.0.1:8000/` in your browser. With documentation enabled, it redirects to Swagger UI at `/docs`. From a second terminal, check the service and documentation.
 
 ```bash
 curl --fail --show-error http://127.0.0.1:8000/api/v1/health/live

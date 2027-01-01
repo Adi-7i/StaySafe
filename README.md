@@ -48,6 +48,8 @@ uv run --locked uvicorn stayeasy.main:app --host 127.0.0.1 --port 8000 \
   --no-proxy-headers --no-access-log --reload --reload-dir src
 ```
 
+Open `http://127.0.0.1:8000/` to reach Swagger UI when documentation is enabled.
+
 The normal application startup checks process health and opens database connections as needed. Schema changes are separately authorized operator steps with confirmed writer drain. Production also requires a verified backup and restore. PostgreSQL tests use isolated schemas in the authorized database. [Testing and quality checks](startup.md#14-testing-and-quality-checks)
 
 Production remains gated by database role separation, verified TLS, and recoverability. Banquet pricing uses manually agreed totals. [Current risk register](docs/V1.1.1_Security_Risk_Register.md)

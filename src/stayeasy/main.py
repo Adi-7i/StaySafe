@@ -4,8 +4,9 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import stayeasy.db_models  # noqa: F401
@@ -83,6 +84,12 @@ def create_app(
         redoc_url="/redoc" if docs_enabled else None,
         lifespan=lifespan,
     )
+
+    if docs_enabled:
+
+        @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+        async def redirect_to_docs(request: Request) -> RedirectResponse:
+            return RedirectResponse(request.url_for("swagger_ui_html").path)
 
     app.state.settings = cfg
     app.state.db_manager = manager
