@@ -5,7 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
-from stayeasy.api.deps import CurrentActor, DbSession, require_permissions, require_roles
+from stayeasy.api.deps import (
+    CurrentActor,
+    DbSession,
+    require_bearer_token,
+    require_permissions,
+    require_roles,
+)
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import StaffRole
 from stayeasy.core.pagination import PageResponse
@@ -40,11 +46,11 @@ from stayeasy.modules.accounts.service import (
     list_roles,
     list_staff_users,
     reset_staff_password,
+    resolve_session_account,
     revoke_session,
     revoke_staff_sessions,
     set_permission_override,
     to_staff_account_response,
-    to_staff_response,
     update_role_permissions,
     update_staff_user,
 )
@@ -103,9 +109,12 @@ def logout(actor: CurrentActor, db: DbSession) -> Response:
 
 
 @router.get("/auth/me", response_model=StaffUserResponse, summary="Current staff profile")
-def get_me(actor: CurrentActor, db: DbSession) -> StaffUserResponse:
+def get_me(
+    token: Annotated[str, Depends(require_bearer_token)], db: DbSession
+) -> StaffUserResponse:
     """Return the authenticated staff member's profile, roles, and live permissions."""
-    return to_staff_response(get_staff_user(db, actor.user_id))
+    _, profile = resolve_session_account(db, token)
+    return profile
 
 
 @router.post(
@@ -170,8 +179,7 @@ def create_staff(
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_CREATE))],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> StaffAccountResponse:
-    user = create_staff_user(db, payload=payload, actor=actor, settings=settings)
-    return to_staff_account_response(user)
+    return create_staff_user(db, payload=payload, actor=actor, settings=settings)
 
 
 @router.get(
@@ -185,7 +193,7 @@ def read_staff(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_READ))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(get_staff_user(db, staff_id))
+    return to_staff_account_response(get_staff_user(db, staff_id, include_permissions=False))
 
 
 @router.patch(
@@ -200,9 +208,7 @@ def update_staff(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_UPDATE))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(
-        update_staff_user(db, user_id=staff_id, payload=payload, actor=actor)
-    )
+    return update_staff_user(db, user_id=staff_id, payload=payload, actor=actor)
 
 
 @router.post(
@@ -216,7 +222,7 @@ def activate_staff(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_ACTIVATE))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(activate_staff_user(db, user_id=staff_id, actor=actor))
+    return activate_staff_user(db, user_id=staff_id, actor=actor)
 
 
 @router.post(
@@ -230,7 +236,7 @@ def deactivate_staff(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.STAFF_DEACTIVATE))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(deactivate_staff_user(db, user_id=staff_id, actor=actor))
+    return deactivate_staff_user(db, user_id=staff_id, actor=actor)
 
 
 @router.post(
@@ -287,9 +293,7 @@ def put_staff_roles(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROLES_MANAGE))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(
-        assign_staff_roles(db, user_id=staff_id, payload=payload, actor=actor)
-    )
+    return assign_staff_roles(db, user_id=staff_id, payload=payload, actor=actor)
 
 
 @router.put(
@@ -304,9 +308,7 @@ def override_permission(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.ROLES_MANAGE))],
 ) -> StaffAccountResponse:
-    return to_staff_account_response(
-        set_permission_override(db, user_id=staff_id, payload=payload, actor=actor)
-    )
+    return set_permission_override(db, user_id=staff_id, payload=payload, actor=actor)
 
 
 @router.get(

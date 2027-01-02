@@ -184,7 +184,7 @@ Expect `0015_admin_bootstrap (head)`. Check schema constraints, preserved record
 
 ## 09 Create the first administrator
 
-The upgraded development schema passed the read-only bootstrap preflight. The administrator slot is available for the owner. Use a secure interactive terminal in the checkout. This development installation uses the existing `STAYEASY_DATABASE_URL` from `.env`. The CLI checks the target, required privileges and durable initialization state.
+The upgraded development schema passed the read-only bootstrap preflight at cutover. If the database is still uninitialized, the owner can provision the administrator from a secure interactive terminal in the checkout. This development installation uses the existing `STAYEASY_DATABASE_URL` from `.env`. The CLI checks the target, required privileges and durable initialization state.
 
 ```bash
 uv run stayeasy admin bootstrap
@@ -243,7 +243,7 @@ Liveness confirms that the app responds. Readiness confirms database connectivit
 
 ### Check the API in Postman
 
-1. With liveness and readiness passing, import the [collection](postman/StayEasy_V1.1.1.postman_collection.json) and [development environment](postman/StayEasy_Development.postman_environment.json) into the existing Postman client.
+1. With liveness and readiness passing, open the versioned Postman collection and environment using the [Postman usage guide](postman/POSTMAN_GUIDE.md).
 2. Select **StayEasy Development** and verify `http://127.0.0.1:8000` and `/api/v1`. Run **A — Read-Only API Smoke Test**. For the authenticated requests, complete section 9 if needed, then enter the credentials locally and send **Sign in as administrator**.
 3. For account, room, banquet, security and payment workflows that write data, start and verify the isolated server described in the [Postman usage guide](postman/POSTMAN_GUIDE.md). Run one ordered workflow at a time and clear local credentials afterward.
 

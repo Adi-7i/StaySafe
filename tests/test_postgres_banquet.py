@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
 from threading import Barrier
@@ -48,12 +48,12 @@ pytestmark = pytest.mark.postgres
 @dataclass(frozen=True)
 class BanquetFixture:
     client: TestClient
-    owner: Engine
-    factory: sessionmaker[Session]
+    owner: Engine = field(repr=False)
+    factory: sessionmaker[Session] = field(repr=False)
     hotel_id: uuid.UUID
     floor_id: uuid.UUID
     actors: dict[StaffRole, uuid.UUID]
-    tokens: dict[StaffRole, str]
+    tokens: dict[StaffRole, str] = field(repr=False)
 
     def headers(self, role: StaffRole, **extra: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.tokens[role]}", **extra}

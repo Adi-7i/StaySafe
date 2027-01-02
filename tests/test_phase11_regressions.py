@@ -3,7 +3,7 @@
 import io
 import logging
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -15,23 +15,144 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from tests.conftest import make_actor, override_db_dependency
 
-from stayeasy.api.deps import get_current_actor
+from stayeasy.api.deps import DbSession, get_current_actor
 from stayeasy.core.config import Settings
 from stayeasy.core.constants import OperationalState, StaffRole
 from stayeasy.core.database import DatabaseManager, get_db
-from stayeasy.core.exceptions import BadRequestError, ForbiddenError
+from stayeasy.core.exceptions import BadRequestError, ForbiddenError, UnauthorizedError
 from stayeasy.core.logging import RedactingTextFormatter
 from stayeasy.db_models import Base
 from stayeasy.main import create_app
+from stayeasy.modules.accounts import router as account_routes
+from stayeasy.modules.accounts import service as account_service
+from stayeasy.modules.accounts.models import StaffUser
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import StaffUserUpdate
-from stayeasy.modules.accounts.service import update_staff_user
+from stayeasy.modules.accounts.service import (
+    resolve_session_account,
+    to_staff_response,
+    update_staff_user,
+)
 from stayeasy.modules.bookings.rules import compute_expected_stay_amount
 from stayeasy.modules.dashboard.service import get_dashboard_overview
 from stayeasy.modules.hotel.models import Room
 from stayeasy.modules.payments.schemas import PaymentEntryCreate
+
+
+def test_current_profile_uses_the_authenticated_account_snapshot(
+    test_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = StaffUser(
+        id=uuid.uuid4(),
+        email="staff@example.invalid",
+        full_name="Synthetic Staff",
+        role=StaffRole.RECEPTIONIST,
+        is_active=True,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+    resolve = MagicMock(return_value=(uuid.uuid4(), to_staff_response(account)))
+    monkeypatch.setattr(account_routes, "resolve_session_account", resolve)
+    second_lookup = MagicMock(side_effect=AssertionError("Account was already loaded"))
+    monkeypatch.setattr(account_routes, "get_staff_user", second_lookup)
+
+    app = create_app(test_settings)
+    app.dependency_overrides[get_db] = override_db_dependency
+    with TestClient(app) as client:
+        assert client.get("/api/v1/auth/me").status_code == 401
+        response = client.get(
+            "/api/v1/auth/me", headers={"Authorization": "Bearer synthetic-test-token"}
+        )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == str(account.id)
+    assert response.json()["roles"] == ["receptionist"]
+    resolve.assert_called_once()
+    second_lookup.assert_not_called()
+
+
+def test_session_lookup_does_not_send_credentials_or_expand_a_row_per_permission() -> None:
+    db = MagicMock(spec=Session)
+    result = db.execute.return_value
+    result.one_or_none.return_value = None
+    result.unique.return_value.one_or_none.return_value = None
+
+    with pytest.raises(UnauthorizedError):
+        resolve_session_account(db, "fixture-token")
+
+    db.execute.assert_called_once()
+    statement = str(db.execute.call_args.args[0])
+    assert "password_hash" not in statement
+    assert "LEFT OUTER JOIN" not in statement
+
+
+def test_staff_update_uses_the_locked_account_for_its_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    account = StaffUser(
+        id=uuid.uuid4(),
+        email="staff@example.invalid",
+        full_name="Original Name",
+        role=StaffRole.RECEPTIONIST,
+        is_active=True,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+    lookup = MagicMock(return_value=account)
+    monkeypatch.setattr(account_service, "get_staff_user", lookup)
+    db = MagicMock(spec=Session)
+
+    response = update_staff_user(
+        db,
+        user_id=account.id,
+        payload=StaffUserUpdate(full_name="Updated Name"),
+        actor=make_actor(StaffRole.ADMIN),
+    )
+
+    assert response.full_name == "Updated Name"
+    lookup.assert_called_once()
+    db.commit.assert_called_once_with()
+
+
+@pytest.mark.parametrize("reject", [False, True])
+def test_database_session_closes_before_http_response(
+    test_settings: Settings, monkeypatch: pytest.MonkeyPatch, reject: bool
+) -> None:
+    session = MagicMock(spec=Session)
+    manager = DatabaseManager(test_settings)
+    monkeypatch.setattr(manager, "get_session_factory", lambda: lambda: session)
+    app = create_app(test_settings, database_manager=manager)
+    released: list[bool] = []
+
+    @app.get("/_test/session-lifetime")
+    def use_session(db: DbSession) -> dict[str, bool]:
+        assert db is session
+        if reject:
+            raise BadRequestError("Synthetic rejected operation.")
+        return {"ok": True}
+
+    class ObserveResponse:
+        def __init__(self, wrapped: ASGIApp) -> None:
+            self.wrapped = wrapped
+
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            async def inspect_send(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    released.append(session.close.called)
+                await send(message)
+
+            await self.wrapped(scope, receive, inspect_send)
+
+    with TestClient(ObserveResponse(app)) as client:
+        response = client.get("/_test/session-lifetime")
+
+    assert response.status_code == (400 if reject else 200)
+    assert released == [True]
+    session.close.assert_called_once()
+    assert session.rollback.call_count == int(reject)
 
 
 def test_middleware_logs_route_templates(

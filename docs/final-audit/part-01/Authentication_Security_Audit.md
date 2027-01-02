@@ -1,0 +1,13 @@
+# Authentication security audit
+
+The installed bootstrap command created an active synthetic administrator in an isolated PostgreSQL schema through a pseudoterminal. It used hidden password input, Argon2id, the canonical administrator role, the initialization marker and matching audit evidence. Before the profile fix, later API identity verification in the same workflow stopped at the profile response. The independent live fixture recorded successful login followed by a 503 on identity retrieval. See the final report for subsequent recovery evidence.
+
+The 25 CLI tests cover terminal requirements, confirmation, cancellation, validation and safe error handling. PostgreSQL test cases additionally exercise one-winner initialization, transaction rollback, exact recovery targeting and session invalidation. Fresh outcomes are distinguished from earlier A01–A05 results in the [concurrency report](PostgreSQL_Concurrency_Report.md).
+
+The actual API uses opaque bearer sessions. The existing login service compares the password hash, performs a dummy comparison for unknown identities and returns a generic credentials error. Live session resolution checks expiry, revocation and account activity, then loads current roles and permission overrides. Account and session mutations coordinate on the staff row. Previously authorized requests can finish after a later revocation commit. [Session guarantees](../../V1.1.1_Session_Revocation_Guarantees.md) · [OWASP session guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)
+
+Defensive validation checked every protected route for missing credentials and applicable default role restrictions. Review included SQL parameter binding, Pydantic input checks, restricted staff mutation models, redaction, trusted proxy and CORS configuration, and bounded login throttling. The single-hotel model has no tenant selector. Role and record eligibility still apply to staff, guests, protected reports and financial operations. [Permission matrix](Account_Permission_Matrix.md)
+
+## Terminal retry
+
+The final terminal run created a synthetic administrator, rejected duplicate bootstrap with exit 10, and verified API sign-in. The installed recovery command concealed the replacement password and reported one revoked session. PostgreSQL confirmed the new Argon2id hash, the revoked session, the unchanged initialization marker and the recovery audit. The API rejected both the old bearer token and old password and accepted the new password. The guarded schema was removed. The broader PostgreSQL suite also passed a shared expired- and revoked-session case.

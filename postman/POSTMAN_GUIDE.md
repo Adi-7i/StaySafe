@@ -22,9 +22,9 @@ Check `uv run alembic current` if you are unsure of the ordinary revision. First
 uv run stayeasy admin bootstrap
 ```
 
-## 2. Import the collection and set up sign-in
+## 2. Open the collection and set up sign-in
 
-1. Open the existing Postman desktop application and choose **Import**. Import the [collection](StayEasy_V1.1.1.postman_collection.json) and [development environment](StayEasy_Development.postman_environment.json). The Postman web app can reach loopback through an already configured Desktop Agent. The Cloud Agent cannot reach your local API. Use an approved local workspace and keep the populated environment private. [Postman Agent documentation](https://learning.postman.com/docs/getting-started/basics/about-postman-agent/)
+1. Open the existing StayEasy workspace in a Postman client that supports collection format v3. The workspace definition points to the folder `StayEasy V1.1.1 — Complete Backend API Suite` and the two YAML environments. Keep the populated environment private. The Postman web app can reach loopback through a configured Desktop Agent. [Workspace resources](.postman/resources.yaml) · [Postman collection schemas](https://learning.postman.com/docs/use/use-collections/collections-schemas) · [Postman Agent documentation](https://learning.postman.com/docs/getting-started/basics/about-postman-agent/)
 2. Select **StayEasy Development**. Confirm `base_url=http://127.0.0.1:8000` and `api_prefix=/api/v1`. Keep `execution_mode=development` and `allow_mutations=false` for the ordinary API.
 3. Fill `admin_username` with the login email and enter `admin_password` locally. Run **01 — Authentication & Sessions → Sign in as administrator**. The script captures the opaque Bearer token in `admin_access_token` after validating the response. Run **Verify administrator session** or open **A — Read-Only API Smoke Test**. The two public health requests work before login. The authenticated smoke requests skip until a token is available.
 4. Sign in as a manager or receptionist with the corresponding local `*_username` and `*_password` variables when available. The matching login and identity requests use separate tokens. The request description lists the actual default roles and permissions. A custom role grant can affect the outcome. Staff creation is an administrator operation on `/api/v1/staff`. To exercise it with synthetic accounts, use the fixture procedure below and run workflow B or the guarded individual staff-creation request.
@@ -32,7 +32,7 @@ uv run stayeasy admin bootstrap
 
 An administrator provisions staff with `POST /api/v1/staff` and a local administrator Bearer session. The request takes `email`, `full_name`, `password` and a `role` of `manager` or `receptionist`. Give the initial password to the authorized recipient privately. Workflow B supplies disposable credentials and creates both roles through this same request.
 
-The [production environment template](StayEasy_Production.postman_environment.json) starts with a placeholder HTTPS origin. Use it only against an approved deployment. Its production mode blocks automated mutation scenarios. It is suitable for authorized reads and explicitly sent authentication requests. Keep TLS verification enabled.
+The production environment template starts with a placeholder HTTPS origin. Use it only against an approved deployment. Its production mode blocks automated mutation scenarios. It is suitable for authorized reads and explicitly sent authentication requests. Keep TLS verification enabled. [Production environment template](<StayEasy Production Template.environment.yaml>)
 
 The [sample data](StayEasy_API_Test_Data.example.json) is a JSON array for **Runner → Data**, with optional reference values and no credentials. The workflows generate their own dates, identifiers and synthetic staff credentials. A data file is optional.
 
@@ -82,7 +82,7 @@ Inspect failed assertions by request name and note the exact response status and
 
 ## Verification record
 
-The JSON exports passed structural checks and the official Postman v2.1 collection schema. Contract validation matched all 184 versioned operations and checked 167 positive request body examples, role and variable references, and workflow ordering. The pre-request and response scripts parsed with Node.js. [Postman v2.1 schema](https://schema.postman.com/collection/json/v2.1.0/draft-07/collection.json)
+The earlier v2.1 export passed schema validation. The current repository stores the v3 YAML collection. Part 01 checked its method and path inventory, environment settings and script lookup after filename normalization. [Part 01 coverage](../docs/final-audit/part-01/API_Endpoint_Coverage_Matrix.md)
 
 All six ordered workflows passed through HTTP using a local verification harness. It evaluated the exported scripts with local Postman API adapters. The ordinary server was exercised only for read-only health, documentation and an unauthenticated denial. Mutating workflows ran against isolated PostgreSQL fixture schemas, which were removed afterward. The final evidence covers 194 distinct request scenarios across 76 versioned operations and separately validates 281 observed response bodies against the collected schemas. Native Postman Collection Runner execution remains pending.
 

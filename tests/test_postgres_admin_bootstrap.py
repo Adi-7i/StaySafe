@@ -1031,7 +1031,10 @@ def test_terminal_bootstrap_login_audit_and_repeat(
         )
         assert bad_login.status_code == 401
         headers = _login(client, "INITIAL@example.invalid")
-        me = client.get("auth/me", headers=headers).json()
+        profile = client.get("auth/me", headers=headers)
+        payload = profile.json()
+        assert profile.status_code == 200, payload.get("error", {}).get("code")
+        me = payload
         assert "admin" in me["roles"] and "staff.create" in me["effective_permissions"]
         assert client.get("rooms", headers=headers).status_code != 401
         assert client.get("banquet/halls", headers=headers).status_code != 401

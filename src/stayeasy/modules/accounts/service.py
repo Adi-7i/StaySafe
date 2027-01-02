@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from sqlalchemy import ColumnElement, CursorResult, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy.orm import Load, Session, defer, selectinload
 
 from stayeasy.core.config import Settings
 from stayeasy.core.constants import StaffRole
@@ -70,14 +70,15 @@ _GENERIC_LOGIN_ERROR = "Invalid email or password."
 _STAFF_ROLES = frozenset({StaffRole.MANAGER, StaffRole.RECEPTIONIST})
 
 
-def _staff_load_options() -> tuple[object, ...]:
-    return (
-        selectinload(StaffUser.permission_overrides),
-        selectinload(StaffUser.role_assignments)
-        .selectinload(StaffRoleAssignment.role)
-        .selectinload(Role.permission_links)
-        .selectinload(RolePermission.permission),
+def _staff_load_options(*, include_permissions: bool) -> tuple[Load, ...]:
+    roles = (
+        Load(StaffUser)
+        .selectinload(StaffUser.role_assignments)
+        .joinedload(StaffRoleAssignment.role)
     )
+    if include_permissions:
+        roles = roles.selectinload(Role.permission_links).joinedload(RolePermission.permission)
+    return Load(StaffUser).selectinload(StaffUser.permission_overrides), roles
 
 
 def _get_assigned_roles(user: StaffUser) -> frozenset[StaffRole]:
@@ -123,33 +124,40 @@ def get_effective_permissions(user: StaffUser) -> frozenset[Permission]:
     )
 
 
-def to_staff_response(user: StaffUser) -> StaffUserResponse:
+def to_staff_response(
+    user: StaffUser,
+    *,
+    roles: Iterable[StaffRole] | None = None,
+    permissions: Iterable[Permission] | None = None,
+) -> StaffUserResponse:
     """Serialize a StaffUser ORM instance without ever exposing password_hash."""
-    roles = sorted(_get_assigned_roles(user), key=lambda r: r.value)
-    perms = sorted(get_effective_permissions(user), key=lambda p: p.value)
     return StaffUserResponse(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         role=user.role,
-        roles=roles,
+        roles=sorted(_get_assigned_roles(user) if roles is None else roles),
         is_active=user.is_active,
         last_login_at=user.last_login_at,
         password_changed_at=user.password_changed_at,
         deactivated_at=user.deactivated_at,
         created_at=user.created_at,
         updated_at=user.updated_at,
-        effective_permissions=perms,
+        effective_permissions=sorted(
+            get_effective_permissions(user) if permissions is None else permissions
+        ),
     )
 
 
-def to_staff_account_response(user: StaffUser) -> StaffAccountResponse:
+def to_staff_account_response(
+    user: StaffUser, *, roles: Iterable[StaffRole] | None = None
+) -> StaffAccountResponse:
     return StaffAccountResponse(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         role=user.role,
-        roles=sorted(_get_assigned_roles(user)),
+        roles=sorted(_get_assigned_roles(user) if roles is None else roles),
         is_active=_active_account(user),
         created_at=user.created_at,
         updated_at=user.updated_at,
@@ -177,11 +185,16 @@ def _validate_policy_or_400(password: str, *, email: str, settings: Settings) ->
         raise BadRequestError(str(exc), code="weak_password") from exc
 
 
-def _resolve_role_entities(db: Session, role_codes: Iterable[StaffRole]) -> list[Role]:
+def _resolve_role_entities(
+    db: Session, role_codes: Iterable[StaffRole], *, include_permissions: bool = False
+) -> list[Role]:
     unique_codes = sorted({code.value for code in role_codes})
-    roles = list(
-        db.scalars(select(Role).where(Role.code.in_(unique_codes), Role.is_system.is_(True))).all()
-    )
+    statement = select(Role).where(Role.code.in_(unique_codes), Role.is_system.is_(True))
+    if include_permissions:
+        statement = statement.options(
+            selectinload(Role.permission_links).joinedload(RolePermission.permission)
+        )
+    roles = list(db.scalars(statement).all())
     found_codes = {r.code for r in roles}
     missing = set(unique_codes) - found_codes
     if missing:
@@ -479,51 +492,84 @@ def authenticate_staff(
             "password_rehashed": needs_rehash,
         },
     )
-    db.commit()
-    return LoginResponse(
+    response = LoginResponse(
         access_token=raw_token,
         expires_at=expires_at,
-        user=to_staff_response(get_staff_user(db, user.id)),
+        user=to_staff_response(user),
     )
+    db.commit()
+    return response
 
 
-def resolve_actor_from_token(db: Session, raw_token: str) -> AuthenticatedActor:
-    """Validate an opaque bearer token and load live RBAC permissions from PostgreSQL."""
-    token_hash = hash_opaque_token(raw_token)
-    now = utc_now()
-    result = (
-        db.execute(
-            select(StaffSession.id, StaffUser)
-            .join(StaffUser, StaffUser.id == StaffSession.staff_user_id)
-            .options(
-                joinedload(StaffUser.permission_overrides),
-                joinedload(StaffUser.role_assignments)
-                .joinedload(StaffRoleAssignment.role)
-                .joinedload(Role.permission_links)
-                .joinedload(RolePermission.permission),
-            )
-            .where(
-                StaffSession.token_hash == token_hash,
-                StaffSession.revoked_at.is_(None),
-                StaffSession.expires_at > now,
-                StaffUser.is_active.is_(True),
-                StaffUser.deactivated_at.is_(None),
+def resolve_session_account(db: Session, raw_token: str) -> tuple[uuid.UUID, StaffUserResponse]:
+    """Validate an opaque session and load the active account and its live grants."""
+    role_codes = (
+        select(func.array_agg(Role.code))
+        .select_from(StaffRoleAssignment)
+        .join(Role, Role.id == StaffRoleAssignment.role_id)
+        .where(StaffRoleAssignment.staff_user_id == StaffUser.id)
+        .scalar_subquery()
+    )
+    permission_codes = (
+        select(func.array_agg(PermissionRecord.code.distinct()))
+        .select_from(StaffRoleAssignment)
+        .join(RolePermission, RolePermission.role_id == StaffRoleAssignment.role_id)
+        .join(PermissionRecord, PermissionRecord.id == RolePermission.permission_id)
+        .where(StaffRoleAssignment.staff_user_id == StaffUser.id)
+        .scalar_subquery()
+    )
+    overrides = (
+        select(
+            func.jsonb_object_agg(
+                StaffPermissionOverride.permission, StaffPermissionOverride.effect
             )
         )
-        .unique()
-        .one_or_none()
+        .where(StaffPermissionOverride.staff_user_id == StaffUser.id)
+        .scalar_subquery()
     )
+    # Return one account row with compact grants, while keeping session validation and
+    # permission resolution in the same PostgreSQL statement snapshot.
+    result = db.execute(
+        select(StaffSession.id, StaffUser, role_codes, permission_codes, overrides)
+        .join(StaffUser, StaffUser.id == StaffSession.staff_user_id)
+        .options(defer(StaffUser.password_hash, raiseload=True))
+        .where(
+            StaffSession.token_hash == hash_opaque_token(raw_token),
+            StaffSession.revoked_at.is_(None),
+            StaffSession.expires_at > utc_now(),
+            StaffUser.is_active.is_(True),
+            StaffUser.deactivated_at.is_(None),
+        )
+    ).one_or_none()
     if result is None:
         raise UnauthorizedError("Invalid or expired session token.", code="invalid_session")
 
-    session_id, user = result
+    session_id, user, assigned_codes, allowed_codes, override_effects = result
+    assigned = set(assigned_codes or ())
+    allowed = set(allowed_codes or ())
+    effects = override_effects or {}
+    roles = {role for role in StaffRole if role.value in assigned} or {user.role}
+    permissions = compute_effective_permissions(
+        user.role if not assigned else None,
+        role_permissions=(permission for permission in Permission if permission.value in allowed),
+        granted=(
+            permission for permission in Permission if effects.get(permission.value) == "allow"
+        ),
+        denied=(permission for permission in Permission if effects.get(permission.value) == "deny"),
+    )
+    return session_id, to_staff_response(user, roles=roles, permissions=permissions)
+
+
+def resolve_actor_from_token(db: Session, raw_token: str) -> AuthenticatedActor:
+    """Build the authorization actor from the active session and account."""
+    session_id, profile = resolve_session_account(db, raw_token)
     return AuthenticatedActor(
-        user_id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        role=user.role,
-        roles=_get_assigned_roles(user),
-        permissions=get_effective_permissions(user),
+        user_id=profile.id,
+        email=profile.email,
+        full_name=profile.full_name,
+        role=profile.role,
+        roles=frozenset(profile.roles),
+        permissions=frozenset(profile.effective_permissions),
         session_id=session_id,
     )
 
@@ -677,7 +723,7 @@ def create_staff_user(
     payload: StaffUserCreate,
     actor: AuthenticatedActor,
     settings: Settings,
-) -> StaffUser:
+) -> StaffAccountResponse:
     """Create a staff account with Argon2id password, RBAC roles, and audit record."""
     _require_account_administrator(actor, Permission.STAFF_CREATE)
     requested_roles = payload.roles or [payload.role]
@@ -719,6 +765,9 @@ def create_staff_user(
                     "is_active": True,
                 },
             )
+            response = to_staff_account_response(
+                user, roles=(StaffRole(role.code) for role in roles)
+            )
     except IntegrityError as exc:
         if (
             getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
@@ -728,14 +777,16 @@ def create_staff_user(
                 "A staff account with this email already exists.", code="duplicate_email"
             ) from None
         raise
-    return get_staff_user(db, user.id)
+    return response
 
 
-def get_staff_user(db: Session, user_id: uuid.UUID, *, lock: bool = False) -> StaffUser:
+def get_staff_user(
+    db: Session, user_id: uuid.UUID, *, lock: bool = False, include_permissions: bool = True
+) -> StaffUser:
     """Fetch a staff user with live RBAC roles and permission overrides."""
     statement = (
         select(StaffUser)
-        .options(*_staff_load_options())  # type: ignore[arg-type]
+        .options(*_staff_load_options(include_permissions=include_permissions))
         .where(StaffUser.id == user_id)
         .execution_options(populate_existing=True)
     )
@@ -798,10 +849,10 @@ def update_staff_user(
     user_id: uuid.UUID,
     payload: StaffUserUpdate,
     actor: AuthenticatedActor,
-) -> StaffUser:
+) -> StaffAccountResponse:
     _require_account_administrator(actor, Permission.STAFF_UPDATE)
     with unit_of_work(db):
-        user = get_staff_user(db, user_id, lock=True)
+        user = get_staff_user(db, user_id, lock=True, include_permissions=False)
         if user.full_name != payload.full_name:
             user.full_name = payload.full_name
             record_audit(
@@ -812,27 +863,29 @@ def update_staff_user(
                 target_id=user.id,
                 new_values={"source": "staff_api", "changed_fields": ["full_name"]},
             )
-    return get_staff_user(db, user_id)
+        return to_staff_account_response(user)
 
 
-def activate_staff_user(db: Session, *, user_id: uuid.UUID, actor: AuthenticatedActor) -> StaffUser:
+def activate_staff_user(
+    db: Session, *, user_id: uuid.UUID, actor: AuthenticatedActor
+) -> StaffAccountResponse:
     return _set_staff_active(db, user_id=user_id, actor=actor, active=True)
 
 
 def deactivate_staff_user(
     db: Session, *, user_id: uuid.UUID, actor: AuthenticatedActor
-) -> StaffUser:
+) -> StaffAccountResponse:
     return _set_staff_active(db, user_id=user_id, actor=actor, active=False)
 
 
 def _set_staff_active(
     db: Session, *, user_id: uuid.UUID, actor: AuthenticatedActor, active: bool
-) -> StaffUser:
+) -> StaffAccountResponse:
     permission = Permission.STAFF_ACTIVATE if active else Permission.STAFF_DEACTIVATE
     _require_account_administrator(actor, permission)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user_id)
     with unit_of_work(db):
-        user = get_staff_user(db, user_id, lock=True)
+        user = get_staff_user(db, user_id, lock=True, include_permissions=False)
         _require_non_admin_target(user)
         previous = _active_account(user)
         # Repair an inconsistent historical active flag when explicitly deactivating it.
@@ -862,7 +915,7 @@ def _set_staff_active(
                     "sessions_revoked": revoked,
                 },
             )
-    return get_staff_user(db, user_id)
+        return to_staff_account_response(user)
 
 
 def assign_staff_roles(
@@ -871,17 +924,17 @@ def assign_staff_roles(
     user_id: uuid.UUID,
     payload: AssignRolesRequest,
     actor: AuthenticatedActor,
-) -> StaffUser:
+) -> StaffAccountResponse:
     _require_account_administrator(actor, Permission.ROLES_MANAGE)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user_id)
     _require_staff_roles(payload.roles)
     with unit_of_work(db):
-        user = get_staff_user(db, user_id, lock=True)
+        user = get_staff_user(db, user_id, lock=True, include_permissions=False)
         _require_non_admin_target(user)
         old_roles = _get_assigned_roles(user)
         new_roles = set(payload.roles)
         if old_roles != new_roles or not user.role_assignments:
-            roles = _resolve_role_entities(db, new_roles)
+            roles = _resolve_role_entities(db, new_roles, include_permissions=True)
             retained = _role_permission_codes(roles) & {
                 permission.value for permission in _approved_role_permissions(new_roles)
             }
@@ -909,7 +962,7 @@ def assign_staff_roles(
                     "removed_allow_overrides": sorted(removed),
                 },
             )
-    return get_staff_user(db, user_id)
+        return to_staff_account_response(user, roles=new_roles)
 
 
 def set_permission_override(
@@ -918,16 +971,19 @@ def set_permission_override(
     user_id: uuid.UUID,
     payload: PermissionOverrideRequest,
     actor: AuthenticatedActor,
-) -> StaffUser:
+) -> StaffAccountResponse:
     _require_account_administrator(actor, Permission.ROLES_MANAGE)
     _ensure_no_self_privilege_change(actor=actor, target_user_id=user_id)
     with unit_of_work(db):
-        user = get_staff_user(db, user_id, lock=True)
+        user = get_staff_user(db, user_id, lock=True, include_permissions=False)
         _require_non_admin_target(user)
         roles = _get_assigned_roles(user)
         if payload.effect == "allow" and (
             payload.permission not in _approved_role_permissions(roles)
-            or payload.permission not in _role_permission_codes(_resolve_role_entities(db, roles))
+            or payload.permission
+            not in _role_permission_codes(
+                _resolve_role_entities(db, roles, include_permissions=True)
+            )
         ):
             raise ForbiddenError(
                 "An allow override requires an approved and configured staff role permission.",
@@ -967,7 +1023,7 @@ def set_permission_override(
                     "effect": payload.effect,
                 },
             )
-    return get_staff_user(db, user_id)
+        return to_staff_account_response(user)
 
 
 def list_roles(db: Session) -> list[RoleResponse]:

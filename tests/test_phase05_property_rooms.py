@@ -3,10 +3,12 @@
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 from tests.conftest import make_actor
 
 from stayeasy.core.config import Settings
@@ -14,7 +16,7 @@ from stayeasy.core.constants import ClimateType, OperationalState, StaffRole
 from stayeasy.core.exceptions import ConflictError, ForbiddenError
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.permissions import PROVISIONAL_ROLE_PERMISSIONS, Permission
-from stayeasy.modules.hotel.models import Floor, Room, RoomType
+from stayeasy.modules.hotel.models import Floor, Hotel, Room, RoomType
 from stayeasy.modules.hotel.rules import ensure_operational_transition
 from stayeasy.modules.hotel.schemas import (
     FloorCreate,
@@ -24,7 +26,30 @@ from stayeasy.modules.hotel.schemas import (
     RoomCreate,
     RoomTypeCreate,
 )
-from stayeasy.modules.hotel.service import _require_rates_permission, to_room_response
+from stayeasy.modules.hotel.service import (
+    _require_rates_permission,
+    activate_room,
+    to_room_response,
+    upsert_hotel,
+)
+
+
+def test_property_update_uses_its_committed_snapshot_without_refresh() -> None:
+    now = datetime.now(UTC)
+    hotel = Hotel(id=uuid.uuid4(), name="Old Hotel", created_at=now, updated_at=now)
+    db = Mock(spec=Session)
+    db.scalar.return_value = hotel
+    db.refresh.side_effect = AssertionError("Property response issued a query after commit")
+
+    result = upsert_hotel(
+        db,
+        payload=HotelUpsert(name="Updated Hotel", code="HTL", timezone="Asia/Kolkata"),
+        actor=make_actor(StaffRole.ADMIN),
+    )
+
+    assert result.id == hotel.id
+    assert result.name == "Updated Hotel"
+    db.commit.assert_called_once_with()
 
 
 def test_operational_condition_transitions() -> None:
@@ -39,6 +64,28 @@ def test_operational_condition_transitions() -> None:
         with pytest.raises(ConflictError) as exc:
             ensure_operational_transition(state, state)
         assert exc.value.code == "invalid_operational_transition"
+
+
+@pytest.mark.parametrize("inactive_parent", ["floor", "room_type"])
+def test_room_activation_requires_active_inventory_parents(inactive_parent: str) -> None:
+    room = Room(id=uuid.uuid4(), floor_id=uuid.uuid4(), room_type_id=uuid.uuid4(), is_active=False)
+    parents = {
+        Floor: Floor(id=room.floor_id, is_active=inactive_parent != "floor"),
+        RoomType: RoomType(id=room.room_type_id, is_active=inactive_parent != "room_type"),
+    }
+    db = Mock(spec=Session)
+    db.scalar.return_value = room
+    db.get.side_effect = lambda model, pk, **options: parents[model]
+
+    with pytest.raises(ConflictError) as exc:
+        activate_room(
+            db, room_id=room.id, reason="Return to inventory", actor=make_actor(StaffRole.MANAGER)
+        )
+
+    assert exc.value.code == f"{inactive_parent}_inactive"
+    assert room.is_active is False
+    db.flush.assert_not_called()
+    db.commit.assert_not_called()
 
 
 def test_room_effective_rate_capacity_and_climate_source() -> None:

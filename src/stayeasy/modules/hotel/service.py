@@ -34,6 +34,7 @@ from stayeasy.modules.hotel.schemas import (
     FloorOverviewItem,
     FloorUpdate,
     FloorWiseRoomOverviewResponse,
+    HotelResponse,
     HotelUpsert,
     PropertyUpdate,
     RoomCreate,
@@ -106,7 +107,7 @@ def get_hotel(db: Session) -> Hotel:
     return hotel
 
 
-def upsert_hotel(db: Session, *, payload: HotelUpsert, actor: AuthenticatedActor) -> Hotel:
+def upsert_hotel(db: Session, *, payload: HotelUpsert, actor: AuthenticatedActor) -> HotelResponse:
     hotel = db.scalar(select(Hotel).limit(1))
     if hotel is None:
         hotel = Hotel(
@@ -160,9 +161,9 @@ def upsert_hotel(db: Session, *, payload: HotelUpsert, actor: AuthenticatedActor
             old_values=old_values,
             new_values=_snapshot_hotel(hotel),
         )
+    response = HotelResponse.model_validate(hotel)
     db.commit()
-    db.refresh(hotel)
-    return hotel
+    return response
 
 
 def update_property(db: Session, *, payload: PropertyUpdate, actor: AuthenticatedActor) -> Hotel:
@@ -191,8 +192,15 @@ def update_property(db: Session, *, payload: PropertyUpdate, actor: Authenticate
     return hotel
 
 
-def get_floor(db: Session, floor_id: uuid.UUID) -> Floor:
-    floor = db.get(Floor, floor_id)
+def get_floor(
+    db: Session, floor_id: uuid.UUID, *, lock: Literal["share", "update"] | None = None
+) -> Floor:
+    floor = db.get(
+        Floor,
+        floor_id,
+        populate_existing=lock is not None,
+        with_for_update={"read": lock == "share"} if lock else None,
+    )
     if floor is None:
         raise NotFoundError("Floor not found.")
     return floor
@@ -244,7 +252,7 @@ def update_floor(
     payload: FloorUpdate,
     actor: AuthenticatedActor,
 ) -> Floor:
-    floor = get_floor(db, floor_id)
+    floor = get_floor(db, floor_id, lock="update")
     old_values = {
         "name": floor.name,
         "display_order": floor.display_order,
@@ -296,8 +304,15 @@ def update_floor(
     return floor
 
 
-def get_room_type(db: Session, room_type_id: uuid.UUID) -> RoomType:
-    room_type = db.get(RoomType, room_type_id)
+def get_room_type(
+    db: Session, room_type_id: uuid.UUID, *, lock: Literal["share", "update"] | None = None
+) -> RoomType:
+    room_type = db.get(
+        RoomType,
+        room_type_id,
+        populate_existing=lock is not None,
+        with_for_update={"read": lock == "share"} if lock else None,
+    )
     if room_type is None:
         raise NotFoundError("Room type not found.")
     return room_type
@@ -363,7 +378,7 @@ def update_room_type(
     payload: RoomTypeUpdate,
     actor: AuthenticatedActor,
 ) -> RoomType:
-    room_type = get_room_type(db, room_type_id)
+    room_type = get_room_type(db, room_type_id, lock="update")
     if payload.base_rate is not None and payload.base_rate != room_type.base_rate:
         _require_rates_permission(actor)
     if payload.is_active is False and room_type.is_active:
@@ -423,12 +438,15 @@ def update_room_type(
     return room_type
 
 
-def get_room(db: Session, room_id: uuid.UUID) -> Room:
-    room = db.scalar(
+def get_room(db: Session, room_id: uuid.UUID, *, lock: bool = False) -> Room:
+    stmt = (
         select(Room)
         .options(selectinload(Room.floor), selectinload(Room.room_type))
         .where(Room.id == room_id)
     )
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    room = db.scalar(stmt)
     if room is None:
         raise NotFoundError("Room not found.")
     return room
@@ -502,13 +520,13 @@ def create_room(db: Session, *, payload: RoomCreate, actor: AuthenticatedActor) 
     if db.scalar(select(Room.id).where(Room.room_number == room_number)) is not None:
         raise ConflictError(f"Room {room_number!r} already exists.", code="duplicate_room_number")
 
-    floor = get_floor(db, payload.floor_id)
+    floor = get_floor(db, payload.floor_id, lock="share")
     if floor.hotel_id != hotel.id:
         raise ConflictError("Floor does not belong to the configured hotel property.")
     if not floor.is_active:
         raise ConflictError("Cannot add a room to an inactive floor.", code="floor_inactive")
 
-    room_type = get_room_type(db, payload.room_type_id)
+    room_type = get_room_type(db, payload.room_type_id, lock="share")
     if room_type.hotel_id != hotel.id:
         raise ConflictError("Room type does not belong to the configured hotel property.")
     if not room_type.is_active:
@@ -555,7 +573,7 @@ def update_room(
     payload: RoomUpdate,
     actor: AuthenticatedActor,
 ) -> Room:
-    room = get_room(db, room_id)
+    room = get_room(db, room_id, lock=True)
     if (
         "base_rate_override" in payload.model_fields_set
         and payload.base_rate_override != room.base_rate_override
@@ -580,14 +598,14 @@ def update_room(
                 )
             room.room_number = normalized_num
     if payload.floor_id is not None:
-        floor = get_floor(db, payload.floor_id)
+        floor = get_floor(db, payload.floor_id, lock="share")
         if floor.hotel_id != room.hotel_id:
             raise ConflictError("Floor does not belong to the configured hotel property.")
         if not floor.is_active:
             raise ConflictError("Cannot move room to an inactive floor.", code="floor_inactive")
         room.floor_id = floor.id
     if payload.room_type_id is not None:
-        rt = get_room_type(db, payload.room_type_id)
+        rt = get_room_type(db, payload.room_type_id, lock="share")
         if rt.hotel_id != room.hotel_id:
             raise ConflictError("Room type does not belong to the configured hotel property.")
         if not rt.is_active:
@@ -630,7 +648,16 @@ def activate_room(
     reason: str,
     actor: AuthenticatedActor,
 ) -> Room:
-    room = get_room(db, room_id)
+    room = get_room(db, room_id, lock=True)
+    # Parent deactivation takes an exclusive row lock before checking for active rooms.
+    floor = get_floor(db, room.floor_id, lock="share")
+    room_type = get_room_type(db, room.room_type_id, lock="share")
+    if not floor.is_active:
+        raise ConflictError("Cannot activate a room on an inactive floor.", code="floor_inactive")
+    if not room_type.is_active:
+        raise ConflictError(
+            "Cannot activate a room with an inactive room type.", code="room_type_inactive"
+        )
     old_active = room.is_active
     room.is_active = True
     room.deactivated_at = None

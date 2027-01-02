@@ -518,8 +518,7 @@ Defined in `Exit` inside [src/stayeasy/cli.py](src/stayeasy/cli.py):
 ### Integration Guides and Postman Artifacts
 
 - [docs/V1.1_API_Integration_Guide.md](docs/V1.1_API_Integration_Guide.md) — Request conventions, auth flow, idempotency, and error handling.
-- [postman/StayEasy_V1.1.1.postman_collection.json](postman/StayEasy_V1.1.1.postman_collection.json) — 184/184 versioned operations represented across 6 ordered workflows (A–F).
-- [postman/StayEasy_Development.postman_environment.json](postman/StayEasy_Development.postman_environment.json) · [postman/StayEasy_Production.postman_environment.json](postman/StayEasy_Production.postman_environment.json) · [postman/POSTMAN_GUIDE.md](postman/POSTMAN_GUIDE.md) · [postman/API_Coverage_Matrix.md](postman/API_Coverage_Matrix.md).
+- The local Postman v3 workspace covers 184 versioned operations and six ordered workflows, with separate development and production-template environments. [Postman guide](postman/POSTMAN_GUIDE.md) · [API coverage matrix](postman/API_Coverage_Matrix.md).
 - For isolated write testing via Postman, [scripts/run_postman_fixture.py](scripts/run_postman_fixture.py) (`uv run --locked python -m scripts.run_postman_fixture`) serves the API on loopback port `8011` backed by a disposable PostgreSQL schema guarded by an `X-StayEasy-Fixture` header.
 
 > **Verification note:** [postman/API_Coverage_Matrix.md](postman/API_Coverage_Matrix.md) records all 184 operations and 12 infrastructure requests as `Static only` for live Postman execution; pytest coverage should not be conflated with live Postman runs.

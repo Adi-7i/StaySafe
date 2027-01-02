@@ -563,6 +563,42 @@ def _race(*operations: Callable[[], Response]) -> list[Response]:
         return [future.result(timeout=Settings().db_connect_timeout + 30) for future in futures]
 
 
+def test_inventory_parent_deactivation_and_room_activation_cannot_both_commit(
+    operational_api: tuple[Client, date, list[str]],
+) -> None:
+    client, _, rooms = operational_api
+    room = client.get(f"rooms/{rooms[0]}").json()
+    for room_id in rooms:
+        response = client.post(
+            f"rooms/{room_id}/deactivate", json={"reason": "Test inactive inventory"}
+        )
+        assert response.status_code == 200
+    for parent, field, inactive_code, used_code in (
+        ("floors", "floor_id", "floor_inactive", "floor_has_active_rooms"),
+        ("room-types", "room_type_id", "room_type_inactive", "room_type_has_active_rooms"),
+    ):
+        parent_path = f"{parent}/{room[field]}"
+        activate_path = f"rooms/{room['id']}/activate"
+        activation, deactivation = _race(
+            partial(client.post, activate_path, json={"reason": "Test activation"}),
+            partial(client.patch, parent_path, json={"is_active": False}),
+        )
+        assert sorted([activation.status_code, deactivation.status_code]) == [200, 409]
+        if deactivation.status_code == 200:
+            assert activation.json()["error"]["code"] == inactive_code
+            assert client.get(f"rooms/{room['id']}").json()["is_active"] is False
+            assert client.patch(parent_path, json={"is_active": True}).status_code == 200
+        else:
+            assert deactivation.json()["error"]["code"] == used_code
+            assert client.get(parent_path).json()["is_active"] is True
+            assert (
+                client.post(
+                    f"rooms/{room['id']}/deactivate", json={"reason": "Reset test room"}
+                ).status_code
+                == 200
+            )
+
+
 @pytest.mark.parametrize("operational_api", [True], indirect=True, ids=["api-inventory"])
 def test_advance_booking_settlement_checkout_and_reports(
     operational_api: tuple[Client, date, list[str]], migrated_test_engine: Engine

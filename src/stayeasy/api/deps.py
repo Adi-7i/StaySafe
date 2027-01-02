@@ -25,7 +25,7 @@ bearer_scheme = HTTPBearer(
     description="Opaque staff session issued by login. Expiry and revocation are checked live.",
 )
 
-DbSession = Annotated[Session, Depends(get_db)]
+DbSession = Annotated[Session, Depends(get_db, scope="function")]
 
 
 @dataclass(frozen=True)

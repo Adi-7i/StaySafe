@@ -84,7 +84,7 @@ def put_hotel(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.HOTEL_MANAGE))],
 ) -> HotelResponse:
-    return HotelResponse.model_validate(upsert_hotel(db, payload=payload, actor=actor))
+    return upsert_hotel(db, payload=payload, actor=actor)
 
 
 # --- Floors ---
