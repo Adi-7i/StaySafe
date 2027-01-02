@@ -55,7 +55,7 @@ An event remains physically active until an authorized staff member completes it
 
 Confirmation snapshots the selected rate ID, charging basis, exact Decimal amount, currency, rate effective timestamp, agreement time and actor. This is the agreed unit rate. Subsequent hall rate edits leave it intact. An authorized explicit destination rate selection creates a new agreement snapshot and preserves previous values in the append-only booking audit.
 
-The B04 agreement and planned schedule provide the evidence for B05. Authorized booking detail reads derive financial settlement from the dedicated ledger. Before an agreed total is posted, settlement remains `unknown`. The B05 guide documents which pricing and receivables policies are still pending. [Banquet financials](banquet-financials.md)
+The B04 agreement and planned schedule provide the evidence for B05. Booking detail reads and booking change responses derive financial settlement from the dedicated ledger for staff with `banquet.financial.read`. Other staff receive `unknown`. A replayed response keeps the settlement recorded by the original request. Before an agreed total is posted, settlement remains `unknown`. The B05 guide documents which pricing and receivables policies are still pending. [Banquet financials](banquet-financials.md)
 
 ## Authorization and API
 

@@ -1,9 +1,11 @@
 """Banquet customer, booking and event operations."""
 
 import uuid
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from stayeasy.api.deps import DbSession, require_permissions
@@ -241,6 +243,40 @@ def list_customer_bookings(
     )
 
 
+def _booking_detail(
+    db: DbSession, actor: AuthenticatedActor, booking: BanquetBooking
+) -> BookingDetail:
+    result = BookingDetail.model_validate(booking)
+    if actor.has_permission(Permission.BANQUET_FINANCIAL_READ):
+        result.financial_settlement = financials.settlement_for(db, booking.id)
+    return result
+
+
+def _change_booking(
+    db: DbSession,
+    actor: AuthenticatedActor,
+    key: str,
+    operation: str,
+    booking_id: uuid.UUID,
+    payload: BaseModel,
+    action: Callable[[], BanquetBooking],
+) -> BookingDetail:
+    result = perform_mutation(
+        db,
+        actor,
+        key,
+        operation,
+        booking_id,
+        payload,
+        BookingDetail,
+        lambda: _booking_detail(db, actor, action()),
+    )
+    if not actor.has_permission(Permission.BANQUET_FINANCIAL_READ):
+        # A stored replay can predate the removal of financial access.
+        result.financial_settlement = "unknown"
+    return result
+
+
 @router.post("/bookings", status_code=201, summary="Create a provisional or confirmed booking")
 def create_booking(
     request: Request,
@@ -266,13 +302,7 @@ def create_booking(
 
 @router.get("/bookings/{booking_id}", summary="Get a banquet booking")
 def get_booking(db: DbSession, actor: BookingReader, booking_id: uuid.UUID) -> BookingDetail:
-    booking = bookings.get_booking(db, booking_id)
-    result = BookingDetail.model_validate(booking)
-    if actor.has_permission(Permission.BANQUET_FINANCIAL_READ):
-        account = financials.find_account(db, booking.id)
-        if account is not None:
-            result.financial_settlement = financials.balance_for(db, booking, account).settlement
-    return result
+    return _booking_detail(db, actor, bookings.get_booking(db, booking_id))
 
 
 @router.get("/bookings/{booking_id}/contact", summary="Read the original booking contact")
@@ -294,17 +324,14 @@ def update_booking(
     payload: BookingPatch,
     key: IdempotencyKey,
 ) -> BookingDetail:
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:update",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(
-            bookings.update_booking(db, booking_id, payload, actor)
-        ),
+        lambda: bookings.update_booking(db, booking_id, payload, actor),
     )
 
 
@@ -316,17 +343,14 @@ def confirm_booking(
     payload: ConfirmRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:confirm",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(
-            bookings.confirm_booking(db, booking_id, payload.rate_id, actor)
-        ),
+        lambda: bookings.confirm_booking(db, booking_id, payload.rate_id, actor),
     )
 
 
@@ -339,15 +363,14 @@ def reschedule(
     key: IdempotencyKey,
 ) -> BookingDetail:
     financials.authorize_amendment(payload.financial_change, actor)
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:reschedule",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(bookings.reschedule(db, booking_id, payload, actor)),
+        lambda: bookings.reschedule(db, booking_id, payload, actor),
     )
 
 
@@ -362,15 +385,14 @@ def change_hall(
     key: IdempotencyKey,
 ) -> BookingDetail:
     financials.authorize_amendment(payload.financial_change, actor)
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:move",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(bookings.change_hall(db, booking_id, payload, actor)),
+        lambda: bookings.change_hall(db, booking_id, payload, actor),
     )
 
 
@@ -383,15 +405,14 @@ def extend(
     key: IdempotencyKey,
 ) -> BookingDetail:
     financials.authorize_amendment(payload.financial_change, actor)
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:extend",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(bookings.extend(db, booking_id, payload, actor)),
+        lambda: bookings.extend(db, booking_id, payload, actor),
     )
 
 
@@ -403,17 +424,14 @@ def start(
     payload: ReasonRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:start",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(
-            bookings.start_event(db, booking_id, actor, reason=payload.reason)
-        ),
+        lambda: bookings.start_event(db, booking_id, actor, reason=payload.reason),
     )
 
 
@@ -425,17 +443,14 @@ def complete(
     payload: ReasonRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:complete",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(
-            bookings.complete_event(db, booking_id, actor, reason=payload.reason)
-        ),
+        lambda: bookings.complete_event(db, booking_id, actor, reason=payload.reason),
     )
 
 
@@ -447,17 +462,14 @@ def cancel(
     payload: ReasonRequest,
     key: IdempotencyKey,
 ) -> BookingDetail:
-    return perform_mutation(
+    return _change_booking(
         db,
         actor,
         key,
         "book:cancel",
         booking_id,
         payload,
-        BookingDetail,
-        lambda: BookingDetail.model_validate(
-            bookings.cancel_booking(db, booking_id, actor, reason=payload.reason)
-        ),
+        lambda: bookings.cancel_booking(db, booking_id, actor, reason=payload.reason),
     )
 
 

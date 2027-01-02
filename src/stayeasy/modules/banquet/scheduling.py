@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import Range
 
 MAX_BUFFER_MINUTES = 10_080
 MAX_QUERY_WINDOW = timedelta(days=31)
+# Room for local-time conversion and the neighbouring hall opening windows.
+_CALENDAR_MARGIN = timedelta(days=3)
 
 _OFFSET_TIMESTAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})",
@@ -59,6 +61,8 @@ def build_schedule(
         end = end_at.astimezone(UTC)
         effective_start = start - timedelta(minutes=setup_minutes)
         effective_end = end + timedelta(minutes=cleanup_minutes)
+        # Raise here when later calendar arithmetic could overflow.
+        _ = (effective_start - _CALENDAR_MARGIN, effective_end + _CALENDAR_MARGIN)
     except OverflowError as exc:
         raise ValueError(
             "The effective interval is outside the supported timestamp range."

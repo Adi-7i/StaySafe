@@ -40,6 +40,13 @@ def _safe_transaction_reference(value: str) -> str:
     return _safe_evidence(value)
 
 
+def _plausible_transaction_time(value: datetime) -> datetime:
+    # Ledger entries are permanent, so reject dates that cannot be read back reliably.
+    if value.year < 1900:
+        raise ValueError("The transaction timestamp must be in 1900 or later.")
+    return value
+
+
 FinancialReason = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
@@ -87,7 +94,7 @@ class DiscountRequest(CurrencyRequest):
 class PaymentRequest(CurrencyRequest):
     amount: PositiveMoney
     method: BanquetPaymentMethod
-    occurred_at: OffsetTimestamp
+    occurred_at: Annotated[OffsetTimestamp, AfterValidator(_plausible_transaction_time)]
     external_reference: TransactionReference | None = None
 
 

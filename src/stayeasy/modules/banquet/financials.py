@@ -34,6 +34,7 @@ from stayeasy.modules.banquet.financial_schemas import (
     HallChargeRequest,
     PaymentRequest,
     RefundRequest,
+    Settlement,
 )
 from stayeasy.modules.hotel.models import Hotel
 from stayeasy.modules.hotel.service import get_hotel
@@ -177,6 +178,22 @@ def balance_for(
         due_date=due_date,
         local_today=local_today,
     )
+
+
+def settlement_for(db: Session, booking_id: uuid.UUID) -> Settlement:
+    """Derive only the settlement status, using one ledger query."""
+    rows = db.execute(
+        select(BanquetFinancialEntry.kind, func.sum(BanquetFinancialEntry.amount))
+        .join(
+            BanquetFinancialAccount, BanquetFinancialEntry.account_id == BanquetFinancialAccount.id
+        )
+        .where(BanquetFinancialAccount.booking_id == booking_id)
+        .group_by(BanquetFinancialEntry.kind)
+    )
+    totals: dict[EntryKind, Decimal] = {}
+    for kind, amount in rows:
+        totals[kind] = amount
+    return derive_balance(booking_id, None, "", totals).settlement
 
 
 def get_balance(db: Session, booking_id: uuid.UUID) -> FinancialBalance:

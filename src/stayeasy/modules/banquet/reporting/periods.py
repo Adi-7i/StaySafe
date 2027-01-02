@@ -11,6 +11,7 @@ from sqlalchemy.sql.selectable import CTE
 from stayeasy.core.exceptions import BadRequestError
 from stayeasy.core.time import to_hotel_date
 from stayeasy.modules.banquet.reporting.schemas import PeriodQuery, ReportingPeriod
+from stayeasy.modules.banquet.scheduling import build_schedule
 from stayeasy.modules.dashboard.service import hotel_day_bounds_utc
 
 
@@ -34,6 +35,7 @@ def resolve_period(query: PeriodQuery, timezone: str, now: datetime) -> Reportin
             start_date, end_date = anchor, anchor + timedelta(days=1)
         start, _ = hotel_day_bounds_utc(start_date, timezone)
         _, end = hotel_day_bounds_utc(end_date - timedelta(days=1), timezone)
+        build_schedule(start, end)
     except (OverflowError, ValueError) as exc:
         raise BadRequestError("Reporting dates are outside the supported timestamp range.") from exc
     return ReportingPeriod(start_at=start, end_at=end, timezone=timezone, as_of=now)

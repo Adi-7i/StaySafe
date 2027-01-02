@@ -330,15 +330,18 @@ def test_schedule_and_explicit_financial_change_commit_or_roll_back_together(
         stored = db.get(BanquetBooking, booking)
         assert stored is not None and stored.end_at == _at(120)
     valid = operation | {"financial_change": _additional()}
-    assert _send(banquet, f"{path}/extend", valid, key="extension").status_code == 200
-    assert _send(banquet, f"{path}/extend", valid, key="extension").status_code == 200
+    for _ in range(2):
+        extended = _body(_send(banquet, f"{path}/extend", valid, key="extension"), 200)
+        assert extended["financial_settlement"] == "unpaid"
     assert _assert_reconciles(banquet, booking, 2)["net_payable"] == "110.00"
     _clock(monkeypatch, 65)
     assert _send(banquet, f"{path}/start", {"reason": _REASON}).status_code == 200
     _clock(monkeypatch, 122)
-    assert _send(banquet, f"{path}/complete", {"reason": _REASON}).status_code == 200
+    completed = _body(_send(banquet, f"{path}/complete", {"reason": _REASON}), 200)
     result = _body(banquet.client.get(path), 200)
-    assert result["status"] == "completed" and result["financial_settlement"] == "unpaid"
+    for response in (completed, result):
+        assert response["status"] == "completed"
+        assert response["financial_settlement"] == "unpaid"
     assert _assert_reconciles(banquet, booking, 2)["outstanding_balance"] == "110.00"
     with banquet.factory() as db:
         action = db.scalar(
