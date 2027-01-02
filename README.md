@@ -321,10 +321,10 @@ All URL variables are stored as `SecretStr`, proactively registered for log reda
 | `STAYEASY_DB_SSLMODE` | `disable` \| `allow` \| `prefer` \| `require` \| `verify-ca` \| `verify-full` | `None` | In `production`, effective SSL mode must be `verify-full` |
 | `STAYEASY_DB_ECHO` | `bool` | `false` | Must be `false` in `production` |
 | `STAYEASY_DB_POOL_SIZE` | `int` (`1..50`) | `5` | SQLAlchemy pool size |
-| `STAYEASY_DB_MAX_OVERFLOW` | `int` (`0..100`) | `10` | Pool overflow allowance |
+| `STAYEASY_DB_MAX_OVERFLOW` | `int` (`0..100`) | `5` | Pool overflow allowance |
 | `STAYEASY_DB_POOL_TIMEOUT` | `int` seconds (`1..120`) | `10` | Pool checkout timeout |
 | `STAYEASY_DB_POOL_RECYCLE` | `int` seconds (`60..86400`) | `1800` | Connection recycle interval |
-| `STAYEASY_DB_CONNECT_TIMEOUT` | `int` seconds (`1..60`) | `5` | `psycopg` TCP/handshake timeout |
+| `STAYEASY_DB_CONNECT_TIMEOUT` | `int` seconds (`1..60`) | `20` | `psycopg` TCP/handshake timeout |
 | `STAYEASY_DB_STATEMENT_TIMEOUT_MS` | `int` ms (`250..60000`) | `3000` | Server-side `statement_timeout` (`min 30000ms` during Alembic runs) |
 
 > **Production TLS rule:** `Settings` validates `(url_ssl or db_sslmode) == "verify-full"` for both `STAYEASY_DATABASE_URL` and `STAYEASY_DATABASE_MIGRATION_URL` in `production`. A weaker `sslmode` embedded in the URL cannot be overridden upward by `STAYEASY_DB_SSLMODE`. When `verify-full` is active, `build_postgres_connect_args` sets `gssencmode=disable` so libpq does not negotiate GSS encryption instead.

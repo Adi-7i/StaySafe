@@ -48,15 +48,15 @@ Conservative single-hotel defaults in [config.py](file:///home/lucifer/Desktop/S
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `STAYEASY_DB_POOL_SIZE` | `5` | Persistent pooled connections per worker process |
-| `STAYEASY_DB_MAX_OVERFLOW` | `10` | Burst connections allowed above `pool_size` |
+| `STAYEASY_DB_MAX_OVERFLOW` | `5` | Burst connections allowed above `pool_size` |
 | `STAYEASY_DB_POOL_TIMEOUT` | `10` s | Wait time before controlled `503 database_pool_exhausted` |
 | `STAYEASY_DB_POOL_RECYCLE` | `1800` s | Recycles idle connections before remote firewall/NAT drops |
-| `STAYEASY_DB_CONNECT_TIMEOUT` | `5` s | Bounded TCP/TLS connect timeout |
+| `STAYEASY_DB_CONNECT_TIMEOUT` | `20` s | Bounded TCP/TLS/login handshake. It takes several round trips, so a high-latency link can need `35` |
 | `STAYEASY_DB_STATEMENT_TIMEOUT_MS` | `3000` ms | Bounded query time (protects readiness probes) |
 | `pool_pre_ping` | `True` | Tests checked-out connections before use |
 | `hide_parameters` | `True` | Keeps bound SQL params out of SQLAlchemy error strings |
 
-**Total max connections formula:** `worker_processes × (pool_size + max_overflow)`. With 2 workers and defaults (`5 + 10`), peak connections = `30`, leaving ample headroom on a typical PostgreSQL `max_connections=100` VPS. Re-evaluate before increasing worker counts; PgBouncer is unnecessary at single-hotel scale unless connection demand grows significantly.
+**Total max connections formula:** `worker_processes × (pool_size + max_overflow)`. With 2 workers and defaults (`5 + 5`), peak connections = `20`. The shared VPS was observed with 30 slots and three reserved, so keep the total below 27 there, including test runs and operator sessions. Re-evaluate before increasing worker counts; PgBouncer is unnecessary at single-hotel scale unless connection demand grows significantly.
 
 ## 5. Session & Transaction Strategy
 

@@ -10,7 +10,6 @@ from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import BookingSource, BookingStatus
 from stayeasy.core.pagination import PageResponse
-from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.bookings.schemas import (
@@ -32,6 +31,7 @@ from stayeasy.modules.bookings.service import (
     check_out_booking,
     confirm_booking,
     create_reservation_idempotent,
+    current_hotel_date,
     extend_stay,
     get_booking,
     get_reservation_history,
@@ -39,6 +39,7 @@ from stayeasy.modules.bookings.service import (
     list_bookings,
     list_departures,
 )
+from stayeasy.modules.guests.service import get_guest
 
 router = APIRouter(tags=["Reservations & Bookings"])
 
@@ -283,7 +284,7 @@ def read_arrivals(
     settings: Annotated[Settings, Depends(get_settings)],
     target_date: date | None = Query(default=None, alias="date"),
 ) -> list[BookingResponse]:
-    day = target_date or to_hotel_date(utc_now(), settings.hotel_timezone)
+    day = target_date or current_hotel_date(db, settings)
     return [BookingResponse.model_validate(b) for b in list_arrivals(db, target_date=day)]
 
 
@@ -298,7 +299,7 @@ def read_departures(
     settings: Annotated[Settings, Depends(get_settings)],
     target_date: date | None = Query(default=None, alias="date"),
 ) -> list[BookingResponse]:
-    day = target_date or to_hotel_date(utc_now(), settings.hotel_timezone)
+    day = target_date or current_hotel_date(db, settings)
     return [BookingResponse.model_validate(b) for b in list_departures(db, target_date=day)]
 
 
@@ -317,6 +318,7 @@ def read_guest_bookings(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PageResponse[BookingResponse]:
+    get_guest(db, guest_id)
     items, total = list_bookings(
         db, guest_id=guest_id, include_additional_occupant=True, limit=limit, offset=offset
     )

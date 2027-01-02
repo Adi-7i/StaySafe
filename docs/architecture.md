@@ -70,7 +70,7 @@ All handled and unhandled errors return:
 }
 ```
 
-- PostgreSQL SQLSTATE codes (`23P01`, `23505`, `23503`, `23514`) map to safe domain HTTP codes without exposing SQL or constraint internals.
+- PostgreSQL SQLSTATE codes (`23P01`, `23505`, `23503`, `23514`) map to safe domain HTTP codes without exposing SQL or constraint internals. Deadlocks, serialization failures and lock timeouts return `409 concurrent_update`. A cancelled statement returns `503 database_statement_timeout`, a full server returns `503 database_connections_exhausted`, and an unreachable database returns `503 database_unavailable`. Out-of-range values return `400 invalid_value`.
 - `RequestContextMiddleware` validates incoming `X-Correlation-ID` / `X-Request-ID` (`^[A-Za-z0-9._-]{1,64}$`) or generates a UUIDv4, stores it in a `ContextVar` (isolated across concurrent async tasks and threads), echoes it in the response header, and resets the token in `finally`.
 - `JsonLogFormatter` emits `timestamp`, `level`, `logger`, `event`, `message`, and `correlation_id`. Request/response bodies, cookies, authorization headers, query strings, passwords, tokens, and PostgreSQL URLs are redacted.
 

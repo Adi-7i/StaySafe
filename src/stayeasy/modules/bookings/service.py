@@ -22,7 +22,7 @@ from stayeasy.core.constants import (
 )
 from stayeasy.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from stayeasy.core.money import quantize_money
-from stayeasy.core.time import utc_now
+from stayeasy.core.time import to_hotel_date, utc_now
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.audit.models import AuditLog
@@ -44,6 +44,7 @@ from stayeasy.modules.bookings.schemas import (
     BookingResponse,
     CheckInRequest,
     CheckOutRequest,
+    OccupantInput,
     ReservationAmendRequest,
     ReservationHistoryEntry,
     RoomChangeRequest,
@@ -254,6 +255,11 @@ def _create_booking_tx(
     idempotency_key: str | None,
     request_hash: str | None,
 ) -> Booking:
+    if payload.auto_check_in and not actor.has_permission(Permission.STAYS_CHECK_IN):
+        raise ForbiddenError(
+            "Permission 'stays.check_in' is required for automatic check-in.",
+            code="insufficient_permissions",
+        )
     guest = db.get(Guest, payload.primary_guest_id)
     if guest is None:
         raise NotFoundError("Primary guest not found.")
@@ -472,18 +478,18 @@ def amend_reservation(
     new_guest_count = (
         payload.guest_count if payload.guest_count is not None else booking.guest_count
     )
-    occ_inputs = (
-        [
-            OccupantParticipant(
-                guest_id=o.guest_id,
-                full_name=o.full_name,
-                is_primary=o.is_primary,
-            )
-            for o in payload.occupants
-        ]
-        if payload.occupants is not None
-        else ()
+    # Existing occupants must still fit when only the guest count or room changes.
+    occupants: list[OccupantInput] | list[BookingOccupant] = (
+        payload.occupants if payload.occupants is not None else booking.occupants
     )
+    occ_inputs = [
+        OccupantParticipant(
+            guest_id=o.guest_id,
+            full_name=o.full_name,
+            is_primary=o.is_primary,
+        )
+        for o in occupants
+    ]
     validate_booking_occupants(
         primary_guest_id=booking.primary_guest_id,
         guest_count=new_guest_count,
@@ -561,6 +567,18 @@ def amend_reservation(
                     is_primary=occ.is_primary,
                 )
             )
+        if not payload.occupants:
+            # Match creation, where an empty list still names the primary guest.
+            primary = db.get(Guest, booking.primary_guest_id)
+            if primary is not None:
+                db.add(
+                    BookingOccupant(
+                        booking_id=booking.id,
+                        guest_id=primary.id,
+                        full_name=primary.full_name,
+                        is_primary=True,
+                    )
+                )
 
     db.flush()
     record_audit(
@@ -802,6 +820,12 @@ def change_room(
         require_active_stay=False,
     )
     return _load_booking(db, booking.id)
+
+
+def current_hotel_date(db: Session, settings: Settings) -> date:
+    """Return today in the property's timezone, which settings only supply before setup."""
+    timezone = db.scalar(select(Hotel.timezone).limit(1)) or settings.hotel_timezone
+    return to_hotel_date(utc_now(), timezone)
 
 
 def list_arrivals(db: Session, *, target_date: date) -> list[Booking]:

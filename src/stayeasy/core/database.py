@@ -79,6 +79,11 @@ def build_postgres_connect_args(
     args: dict[str, object] = {
         "connect_timeout": connect_timeout,
         "options": f"-c statement_timeout={statement_timeout_ms}",
+        # Detect a remote peer or NAT mapping that silently dropped an idle connection.
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
     }
     parsed = make_url(url)
     if sslmode and "sslmode" not in parsed.query:

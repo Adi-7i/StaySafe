@@ -6,7 +6,23 @@ Timezone and check-in/checkout cutoff hours remain provisional pending confirmat
 """
 
 from datetime import UTC, date, datetime
+from typing import Annotated
 from zoneinfo import ZoneInfo
+
+from pydantic import AfterValidator
+
+_FIRST_BUSINESS_DATE = date(1900, 1, 1)
+_LAST_BUSINESS_DATE = date(9998, 12, 31)
+
+
+def _require_business_date(value: date) -> date:
+    """Leave room for next-day and timezone arithmetic on a requested date."""
+    if not _FIRST_BUSINESS_DATE <= value <= _LAST_BUSINESS_DATE:
+        raise ValueError("Date must be between 1900-01-01 and 9998-12-31.")
+    return value
+
+
+BusinessDate = Annotated[date, AfterValidator(_require_business_date)]
 
 
 def utc_now() -> datetime:

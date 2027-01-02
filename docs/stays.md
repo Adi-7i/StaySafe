@@ -49,7 +49,7 @@ Added in migration `0006_phase08_stays`:
   - Checked-in transfers retain the booking's agreed accommodation rate. Submit any authorized charge adjustment or discount separately through the reservation financial endpoints. An override in the active transfer request returns `400 transfer_rate_override_not_allowed`.
 - **Checkout (`POST /api/v1/stays/{stay_id}/check-out`):**
   - Evaluates balance via `PaymentBalanceProvider`, sets `Stay.status = completed` and `actual_check_out_at`, closes active `StayRoomAssignment` as `ended`, sets `Booking.status = checked_out`, releases active `RoomAllocation` (`released`), moves vacated room(s) to `cleaning` (never `ready`), and records `RoomOperationalConditionHistory` + audit entries atomically.
-- Legacy `/api/v1/bookings/{id}/check-in`, `/check-out`, `/extend`, and `/change-room` routes delegate to the same transactional helpers in `stays/service.py`.
+- Legacy `/api/v1/bookings/{id}/check-in`, `/check-out`, `/extend`, and `/change-room` routes delegate to the same transactional helpers in `stays/service.py`. Before check-in, `/change-room` moves the whole reservation, so `effective_date` must be the arrival date. An authorized rate override there reprices the booking.
 
 ## 4. Payment Integration Boundary
 

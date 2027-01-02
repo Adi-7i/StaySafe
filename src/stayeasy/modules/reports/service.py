@@ -254,7 +254,9 @@ def build_occupancy_summary(
     *,
     from_date: date,
     to_date: date,
+    settings: Settings,
 ) -> OccupancySummaryResponse:
+    """Count nights held by reservations plus nights used by current and completed stays."""
     if to_date <= from_date:
         raise BadRequestError("to_date must be strictly after from_date.")
 
@@ -262,8 +264,12 @@ def build_occupancy_summary(
     window_nights = (to_date - from_date).days
     available_room_nights = active_rooms * window_nights
 
+    # A reservation without a stay is counted from its active allocation.
     allocations = db.execute(
-        select(RoomAllocation.start_date, RoomAllocation.end_date).where(
+        select(RoomAllocation.start_date, RoomAllocation.end_date)
+        .outerjoin(Stay, Stay.booking_id == RoomAllocation.booking_id)
+        .where(
+            Stay.id.is_(None),
             RoomAllocation.status.in_(ACTIVE_ALLOCATION_STATUSES),
             RoomAllocation.start_date < to_date,
             RoomAllocation.end_date > from_date,
@@ -277,6 +283,23 @@ def build_occupancy_summary(
             window_end=to_date,
         )
         for start, end in allocations
+    )
+    # Checkout and transfers release allocations. Count each stay once from its booked
+    # dates, ending at the actual checkout date when the guest left early.
+    tz_name, _ = _resolve_hotel_context(db, settings)
+    stays = db.execute(
+        select(Booking.check_in_date, Booking.check_out_date, Stay.actual_check_out_at)
+        .join(Stay, Stay.booking_id == Booking.id)
+        .where(Booking.check_in_date < to_date, Booking.check_out_date > from_date)
+    ).all()
+    booked_nights += sum(
+        compute_overlap_nights(
+            alloc_start=start,
+            alloc_end=end if left_at is None else min(end, to_hotel_date(left_at, tz_name)),
+            window_start=from_date,
+            window_end=to_date,
+        )
+        for start, end, left_at in stays
     )
 
     occupancy_pct = (

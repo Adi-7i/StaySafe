@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from stayeasy.core.constants import (
     AllocationStatus,
@@ -127,6 +127,13 @@ class GlobalSearchRequest(BaseModel):
     )
     include_archived_guests: bool = False
     limit_per_entity: int = Field(default=10, ge=1, le=25)
+
+    @field_validator("query")
+    @classmethod
+    def check_query(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Search text cannot be blank.")
+        return value
 
 
 class GlobalSearchResultItem(BaseModel):

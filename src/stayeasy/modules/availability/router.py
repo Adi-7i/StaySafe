@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import ClimateType
+from stayeasy.core.time import BusinessDate
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.availability.schemas import (
@@ -85,6 +86,6 @@ def read_dashboard_summary(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> DashboardSummaryResponse:
     return get_dashboard_summary(db, settings=settings, target_date=target_date)

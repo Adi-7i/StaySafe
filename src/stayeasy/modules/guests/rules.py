@@ -22,6 +22,11 @@ def normalize_guest_name(name: str) -> str:
     return cleaned.lower()
 
 
+def normalize_name_query(text: str) -> str:
+    """Normalize a name search fragment. Unlike a stored name, it may be one character."""
+    return _WHITESPACE_RE.sub(" ", text.strip()).lower()
+
+
 def normalize_phone_number(phone: str | None) -> str | None:
     """Validate and normalize Indian and international telephone numbers.
 

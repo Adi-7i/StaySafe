@@ -100,10 +100,10 @@ class Settings(BaseSettings):
         Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] | None
     ) = None
     db_pool_size: int = Field(default=5, ge=1, le=50)
-    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_max_overflow: int = Field(default=5, ge=0, le=100)
     db_pool_timeout: int = Field(default=10, ge=1, le=120)
     db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
-    db_connect_timeout: int = Field(default=5, ge=1, le=60)
+    db_connect_timeout: int = Field(default=20, ge=1, le=60)
     db_statement_timeout_ms: int = Field(default=3000, ge=250, le=60000)
 
     # Dedicated database names (enforced by bootstrap & test identity guards).

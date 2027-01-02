@@ -10,6 +10,7 @@ from stayeasy.core.constants import GuestIdType, IdVerificationStatus
 from stayeasy.modules.guests.rules import (
     mask_document_reference,
     normalize_email_address,
+    normalize_guest_name,
     normalize_phone_number,
 )
 
@@ -24,6 +25,19 @@ class GuestCreate(BaseModel):
     id_reference: str | None = Field(default=None, max_length=100)
     address: str | None = Field(default=None, max_length=1000)
     notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, value: str) -> str:
+        normalize_guest_name(value)
+        return value
+
+    @field_validator("id_reference")
+    @classmethod
+    def check_id_reference(cls, value: str | None) -> str | None:
+        if value:
+            mask_document_reference(value)
+        return value
 
     @field_validator("phone")
     @classmethod
@@ -47,6 +61,20 @@ class GuestUpdate(BaseModel):
     id_reference: str | None = Field(default=None, max_length=100)
     address: str | None = Field(default=None, max_length=1000)
     notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, value: str | None) -> str | None:
+        if value is not None:
+            normalize_guest_name(value)
+        return value
+
+    @field_validator("id_reference")
+    @classmethod
+    def check_id_reference(cls, value: str | None) -> str | None:
+        if value:
+            mask_document_reference(value)
+        return value
 
     @field_validator("phone")
     @classmethod

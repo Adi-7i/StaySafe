@@ -937,6 +937,8 @@ def execute_extend_stay_in_session(
     )
     if notes:
         booking.notes = notes
+        if booking.stay is not None:
+            booking.stay.notes = notes
     db.flush()
 
     now = utc_now()
@@ -1080,11 +1082,23 @@ def execute_room_transfer_in_session(
     _, tz_name = _resolve_hotel_timezone(db, settings)
     now = utc_now()
     hotel_today = to_hotel_date(now, tz_name)
-    eff_date = effective_date if effective_date is not None else max(alloc.start_date, hotel_today)
+    if effective_date is not None:
+        eff_date = effective_date
+    elif booking.status == BookingStatus.CHECKED_IN:
+        eff_date = max(alloc.start_date, hotel_today)
+    else:
+        eff_date = alloc.start_date
     if eff_date < alloc.start_date or eff_date >= alloc.end_date:
         raise BadRequestError(
             "effective_date must fall within the current allocation [start_date, end_date). "
             "Extend the stay before transferring past planned departure.",
+            code="invalid_transfer_date",
+        )
+
+    if booking.status != BookingStatus.CHECKED_IN and eff_date != alloc.start_date:
+        raise BadRequestError(
+            "A room change before check-in applies to the whole reservation. "
+            "Use the arrival date as effective_date.",
             code="invalid_transfer_date",
         )
 
@@ -1133,6 +1147,18 @@ def execute_room_transfer_in_session(
 
     old_room_id = alloc.room_id
     end_date = alloc.end_date
+    old_pricing = {
+        "agreed_nightly_rate": booking.agreed_nightly_rate,
+        "expected_amount": booking.expected_amount,
+    }
+    if nightly_rate_override is not None:
+        # Only a reservation before check-in reaches this point with an override.
+        booking.agreed_nightly_rate = new_rate
+        booking.expected_amount = compute_expected_stay_amount(
+            nightly_rate=new_rate,
+            check_in_date=booking.check_in_date,
+            check_out_date=booking.check_out_date,
+        )
     clean_reason = reason.strip()
 
     # Release previous allocation preserving history; split date when mid-stay transfer.
@@ -1216,13 +1242,14 @@ def execute_room_transfer_in_session(
         action="stay.room_changed",
         target_type="booking",
         target_id=booking.id,
-        old_values={"room_id": old_room_id},
+        old_values={"room_id": old_room_id, **old_pricing},
         new_values={
             "room_id": new_room.id,
             "effective_date": eff_date,
             "reason": clean_reason,
             "new_allocation_id": new_alloc.id,
             "agreed_nightly_rate": new_rate,
+            "expected_amount": booking.expected_amount,
         },
     )
 

@@ -1,7 +1,6 @@
 """HTTP routes for Phase 10 reception dashboard, floor overview, and unified search."""
 
 import uuid
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -9,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from stayeasy.api.deps import DbSession, get_current_actor, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import OperationalState
+from stayeasy.core.time import BusinessDate
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.banquet.reporting.schemas import PeriodQuery
@@ -44,7 +44,7 @@ def read_dashboard_overview(
     db: DbSession,
     actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> DashboardOverviewResponse:
     return get_dashboard_overview(db, settings=settings, actor=actor, target_date=target_date)
 
@@ -63,8 +63,8 @@ def read_dashboard_floors(
     is_active: bool | None = Query(default=None),
     operational_state: OperationalState | None = Query(default=None),
     is_occupied: bool | None = Query(default=None),
-    check_in_date: date | None = Query(default=None),
-    check_out_date: date | None = Query(default=None),
+    check_in_date: BusinessDate | None = Query(default=None),
+    check_out_date: BusinessDate | None = Query(default=None),
 ) -> DashboardFloorsResponse:
     return get_dashboard_floors(
         db,
@@ -88,8 +88,8 @@ def read_dashboard_availability(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
-    check_in_date: date | None = Query(default=None),
-    check_out_date: date | None = Query(default=None),
+    check_in_date: BusinessDate | None = Query(default=None),
+    check_out_date: BusinessDate | None = Query(default=None),
 ) -> DashboardAvailabilityPayload:
     return get_dashboard_availability(
         db,
@@ -108,7 +108,7 @@ def read_dashboard_occupancy(
     db: DbSession,
     _actor: Annotated[AuthenticatedActor, Depends(require_permissions(Permission.DASHBOARD_READ))],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> DashboardOccupancyResponse:
     return get_dashboard_occupancy(db, settings=settings, target_date=target_date)
 

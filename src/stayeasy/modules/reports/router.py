@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import PaymentMethod
+from stayeasy.core.time import BusinessDate
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.reports.schemas import (
@@ -52,7 +53,7 @@ def read_daily_report(
         ),
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    report_date: date | None = Query(default=None, alias="date"),
+    report_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> DailyReportResponse:
     return build_daily_report(db, report_date=report_date, settings=settings)
 
@@ -88,10 +89,11 @@ def read_occupancy_report(
     _actor: Annotated[
         AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_OCCUPANCY_READ))
     ],
+    settings: Annotated[Settings, Depends(get_settings)],
     from_date: date = Query(...),
     to_date: date = Query(...),
 ) -> OccupancySummaryResponse:
-    return build_occupancy_summary(db, from_date=from_date, to_date=to_date)
+    return build_occupancy_summary(db, from_date=from_date, to_date=to_date, settings=settings)
 
 
 @router.get(
@@ -105,8 +107,8 @@ def read_check_ins_report(
         AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_ARRIVALS_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    from_date: date | None = Query(default=None),
-    to_date: date | None = Query(default=None),
+    from_date: BusinessDate | None = Query(default=None),
+    to_date: BusinessDate | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> CheckInReportResponse:
@@ -126,8 +128,8 @@ def read_check_outs_report(
         AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_DEPARTURES_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    from_date: date | None = Query(default=None),
-    to_date: date | None = Query(default=None),
+    from_date: BusinessDate | None = Query(default=None),
+    to_date: BusinessDate | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> CheckOutReportResponse:
@@ -156,8 +158,8 @@ def read_reservations_summary_report(
         AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_RESERVATIONS_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    from_date: date | None = Query(default=None),
-    to_date: date | None = Query(default=None),
+    from_date: BusinessDate | None = Query(default=None),
+    to_date: BusinessDate | None = Query(default=None),
 ) -> ReservationSummaryReportResponse:
     return build_reservations_summary_report(
         db, from_date=from_date, to_date=to_date, settings=settings
@@ -175,8 +177,8 @@ def read_collections_report(
         AuthenticatedActor, Depends(require_permissions(Permission.REPORTS_COLLECTIONS_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    from_date: date | None = Query(default=None),
-    to_date: date | None = Query(default=None),
+    from_date: BusinessDate | None = Query(default=None),
+    to_date: BusinessDate | None = Query(default=None),
     method: PaymentMethod | None = Query(default=None),
     recorded_by_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),

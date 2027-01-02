@@ -86,6 +86,13 @@ class PropertyUpdate(BaseModel):
     default_check_in_time: str | None = Field(default=None, max_length=10)
     default_check_out_time: str | None = Field(default=None, max_length=10)
 
+    @field_validator("name", "code", "timezone", "currency_code")
+    @classmethod
+    def reject_null(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("This field cannot be null.")
+        return value
+
     @field_validator("timezone")
     @classmethod
     def check_timezone(cls, value: str | None) -> str | None:

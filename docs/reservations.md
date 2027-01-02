@@ -39,8 +39,9 @@ Records are **never** permanently deleted through ordinary workflows; cancellati
   7. Insert `Booking` (`SE-YYYYMMDD-XXXXXXXX` via `secrets.token_hex(4)` + `UNIQUE` constraint), `BookingOccupant` rows, `RoomAllocation` (`reserved`), transactional `audit_logs` entry (`reservation.created`), and optional `idempotency_records` row, then commit.
 - **Pre-check-in amendments (`amend_reservation`)** lock involved `rooms` rows in **deterministic sorted UUID order** to avoid deadlocks during concurrent swaps. Changing rooms releases the old allocation (`status = 'released'`, `released_at`, `release_reason`) before inserting the new allocation, preserving full allocation history.
   - Existing `agreed_nightly_rate` is preserved on amendment unless an authorized `nightly_rate_override` is explicitly provided.
+  - Existing occupants must still fit a changed `guest_count`. An empty `occupants` list resets the list to the primary guest.
 - **Cancellation (`cancel_booking`)** transitions the reservation to `cancelled`, records `cancelled_by_id`, `cancelled_at`, and `cancelled_reason`, sets active allocations to `cancelled` (immediately releasing the GiST slot), and records `reservation.cancelled` in `audit_logs`.
-- **Walk-in source (`source = "walk_in"`)** reuses the exact same reservation engine and defaults to `auto_check_in = False` (`confirmed` / `reserved`), leaving actual occupancy transitions to Phase 08.
+- **Walk-in source (`source = "walk_in"`)** reuses the exact same reservation engine and defaults to `auto_check_in = False` (`confirmed` / `reserved`), leaving actual occupancy transitions to Phase 08. Setting it to `True` also requires `stays.check_in`.
 
 ## 4. Retry Safety (Idempotency)
 

@@ -1,7 +1,6 @@
 """HTTP routes for Phase 08 stays, walk-ins, transfers, checkout, and operations."""
 
 import uuid
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Response, status
@@ -10,6 +9,7 @@ from stayeasy.api.deps import DbSession, require_permissions
 from stayeasy.core.config import Settings, get_settings
 from stayeasy.core.constants import StayStatus
 from stayeasy.core.pagination import PageResponse
+from stayeasy.core.time import BusinessDate
 from stayeasy.modules.accounts.permissions import Permission
 from stayeasy.modules.accounts.schemas import AuthenticatedActor
 from stayeasy.modules.stays.schemas import (
@@ -253,7 +253,7 @@ def read_operations_arrivals(
         AuthenticatedActor, Depends(require_permissions(Permission.STAYS_OCCUPANCY_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> OperationsArrivalsResponse:
     return get_operations_arrivals(db, settings=settings, target_date=target_date)
 
@@ -269,7 +269,7 @@ def read_operations_departures(
         AuthenticatedActor, Depends(require_permissions(Permission.STAYS_OCCUPANCY_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> OperationsDeparturesResponse:
     return get_operations_departures(db, settings=settings, target_date=target_date)
 
@@ -310,6 +310,6 @@ def read_operations_occupancy(
         AuthenticatedActor, Depends(require_permissions(Permission.STAYS_OCCUPANCY_READ))
     ],
     settings: Annotated[Settings, Depends(get_settings)],
-    target_date: date | None = Query(default=None, alias="date"),
+    target_date: BusinessDate | None = Query(default=None, alias="date"),
 ) -> OperationsOccupancyResponse:
     return get_operations_occupancy(db, settings=settings, target_date=target_date)

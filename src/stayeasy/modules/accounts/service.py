@@ -143,6 +143,27 @@ def to_staff_response(user: StaffUser) -> StaffUserResponse:
     )
 
 
+def get_own_profile(db: Session, actor: AuthenticatedActor) -> StaffUserResponse:
+    """Serialize the caller using the roles and permissions this request already loaded."""
+    user = db.get(StaffUser, actor.user_id)
+    if user is None:
+        raise NotFoundError("Staff account not found.")
+    return StaffUserResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role,
+        roles=sorted(actor.roles, key=lambda r: r.value),
+        is_active=user.is_active,
+        last_login_at=user.last_login_at,
+        password_changed_at=user.password_changed_at,
+        deactivated_at=user.deactivated_at,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+        effective_permissions=sorted(actor.permissions, key=lambda p: p.value),
+    )
+
+
 def to_staff_account_response(user: StaffUser) -> StaffAccountResponse:
     return StaffAccountResponse(
         id=user.id,

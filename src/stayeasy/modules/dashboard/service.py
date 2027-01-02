@@ -42,7 +42,7 @@ from stayeasy.modules.dashboard.schemas import (
     ReservationStaySearchResponse,
 )
 from stayeasy.modules.guests.models import Guest
-from stayeasy.modules.guests.rules import normalize_guest_name
+from stayeasy.modules.guests.rules import normalize_name_query
 from stayeasy.modules.hotel.models import Floor, Hotel, Room
 from stayeasy.modules.payments.models import Payment
 from stayeasy.modules.stays.service import get_operations_occupancy
@@ -447,7 +447,7 @@ def global_search(
     items: list[GlobalSearchResultItem] = []
 
     if "guests" in permitted:
-        norm_q = normalize_guest_name(q)
+        norm_q = normalize_name_query(q)
         g_stmt = select(Guest.id, Guest.full_name, Guest.phone, Guest.is_archived).where(
             or_(
                 Guest.normalized_name.ilike(f"%{norm_q}%"),
@@ -484,7 +484,7 @@ def global_search(
             .where(
                 or_(
                     Booking.booking_reference.ilike(pattern),
-                    Guest.normalized_name.ilike(f"%{normalize_guest_name(q)}%"),
+                    Guest.normalized_name.ilike(f"%{normalize_name_query(q)}%"),
                 )
             )
             .order_by(
@@ -517,7 +517,7 @@ def global_search(
             .where(
                 or_(
                     Booking.booking_reference.ilike(pattern),
-                    Guest.normalized_name.ilike(f"%{normalize_guest_name(q)}%"),
+                    Guest.normalized_name.ilike(f"%{normalize_name_query(q)}%"),
                 )
             )
             .order_by(Stay.actual_check_in_at.desc())
@@ -569,7 +569,7 @@ def search_reservations_and_stays(
     if payload.stay_id is not None:
         preds.append(Stay.id == payload.stay_id)
     if payload.guest_name and payload.guest_name.strip():
-        norm = normalize_guest_name(payload.guest_name)
+        norm = normalize_name_query(payload.guest_name)
         preds.append(Guest.normalized_name.ilike(f"%{norm}%"))
     if payload.room_number and payload.room_number.strip():
         room_sub = (

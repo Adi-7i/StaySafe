@@ -35,6 +35,7 @@ from stayeasy.modules.accounts.service import (
     change_own_password,
     create_staff_user,
     deactivate_staff_user,
+    get_own_profile,
     get_staff_user,
     list_permissions,
     list_roles,
@@ -44,7 +45,6 @@ from stayeasy.modules.accounts.service import (
     revoke_staff_sessions,
     set_permission_override,
     to_staff_account_response,
-    to_staff_response,
     update_role_permissions,
     update_staff_user,
 )
@@ -105,7 +105,7 @@ def logout(actor: CurrentActor, db: DbSession) -> Response:
 @router.get("/auth/me", response_model=StaffUserResponse, summary="Current staff profile")
 def get_me(actor: CurrentActor, db: DbSession) -> StaffUserResponse:
     """Return the authenticated staff member's profile, roles, and live permissions."""
-    return to_staff_response(get_staff_user(db, actor.user_id))
+    return get_own_profile(db, actor)
 
 
 @router.post(

@@ -36,6 +36,7 @@ This document describes StayEasy's polling-friendly operational dashboard, floor
 ## 4. Operational & Financial Report Definitions
 
 - All reports resolve `Hotel.timezone` and `Hotel.currency_code` from PostgreSQL (fallback to `Settings`), converting business dates to half-open UTC bounds `[start_utc, end_utc)`. Date ranges reject reversed windows and cap at `366` days.
+- **`GET /api/v1/reports/occupancy`** — Counts nights held by reservations without a stay, plus booked nights of active and completed stays. An early checkout ends the count at the hotel-local checkout date, and a room transfer is counted once.
 - **`GET /api/v1/reports/check-ins`** — Completed `stays` rows by `actual_check_in_at` (room transfers never inflate check-in counts).
 - **`GET /api/v1/reports/check-outs`** — Completed `stays` rows by `actual_check_out_at`; settlement fields (`outstanding_balance`, `payment_status`) are populated **only** with `reports.outstanding.read` or `payments.read`. `balance_basis: current_live_balance` describes the financial calculation.
 - **`GET /api/v1/reports/reservations`** — Clearly separates `created_in_period_count` (`bookings.created_at`) from `scheduled_arrivals_in_period_count` (`bookings.check_in_date`), with source, status, and room-type breakdowns.

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from stayeasy.core.constants import (
     AllocationStatus,
@@ -14,12 +14,19 @@ from stayeasy.core.constants import (
     StayStatus,
 )
 from stayeasy.core.money import MoneyDecimal
+from stayeasy.modules.guests.rules import normalize_guest_name
 
 
 class OccupantInput(BaseModel):
     guest_id: uuid.UUID | None = None
     full_name: str = Field(min_length=2, max_length=150)
     is_primary: bool = False
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, value: str) -> str:
+        normalize_guest_name(value)
+        return value
 
 
 class BookingCreate(BaseModel):

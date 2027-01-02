@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import (
+    DataError,
     IntegrityError,
     InterfaceError,
     OperationalError,
@@ -116,6 +117,33 @@ def _error_response(
     return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
+def _operational_error_outcome(sqlstate: str | None) -> tuple[int, str, str]:
+    """Separate contention and capacity limits from a database that cannot be reached."""
+    if sqlstate in ("40001", "40P01", "55P03"):
+        return (
+            status.HTTP_409_CONFLICT,
+            "concurrent_update",
+            "Another operation is changing the same record. Please retry.",
+        )
+    if sqlstate == "57014":
+        return (
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "database_statement_timeout",
+            "The database operation took too long and was cancelled.",
+        )
+    if sqlstate == "53300":
+        return (
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "database_connections_exhausted",
+            "Database service is temporarily busy. Please retry shortly.",
+        )
+    return (
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        "database_unavailable",
+        "Database service is currently unavailable.",
+    )
+
+
 def _extract_pg_sqlstate(exc: BaseException) -> str | None:
     orig = getattr(exc, "orig", None)
     sqlstate = getattr(orig, "sqlstate", None)
@@ -125,6 +153,12 @@ def _extract_pg_sqlstate(exc: BaseException) -> str | None:
     if isinstance(pgcode, str):
         return pgcode
     return None
+
+
+def _is_connection_limit(exc: BaseException) -> bool:
+    """A refused login carries no SQLSTATE, so recognize the server's own wording."""
+    text = str(getattr(exc, "orig", "")).lower()
+    return "too many clients" in text or "remaining connection slots" in text
 
 
 def _extract_pg_constraint_name(exc: BaseException) -> str | None:
@@ -272,22 +306,37 @@ def register_exception_handlers(app: FastAPI) -> None:
             message="An unexpected database error occurred.",
         )
 
+    @app.exception_handler(DataError)
+    async def handle_data_error(_request: Request, exc: DataError) -> JSONResponse:
+        logger.warning(
+            "database_data_error",
+            extra={"event": "database_data_error", "sqlstate": _extract_pg_sqlstate(exc)},
+        )
+        return _error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code="invalid_value",
+            message="One or more values are outside the supported range or format.",
+        )
+
     @app.exception_handler(InterfaceError)
     @app.exception_handler(OperationalError)
     async def handle_operational_error(_request: Request, exc: Exception) -> JSONResponse:
+        sqlstate = _extract_pg_sqlstate(exc)
+        if sqlstate is None and _is_connection_limit(exc):
+            sqlstate = "53300"
+        status_code, code, message = _operational_error_outcome(sqlstate)
         logger.error(
             "database_operational_error",
             extra={
                 "event": "database_operational_error",
                 "error_type": type(exc).__name__,
-                "sqlstate": _extract_pg_sqlstate(exc),
+                "sqlstate": sqlstate,
+                "error_code": code,
+                # No statement means the failure happened while opening a connection.
+                "during_connect": getattr(exc, "statement", None) is None,
             },
         )
-        return _error_response(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="database_unavailable",
-            message="Database service is currently unavailable.",
-        )
+        return _error_response(status_code=status_code, code=code, message=message)
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
