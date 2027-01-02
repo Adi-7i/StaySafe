@@ -44,3 +44,6 @@ htmlcov/
 # Logs & temporary files
 *.log
 tmp/
+
+# Postman
+/postman/
