@@ -10,12 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from stayeasy.core.constants import ClimateType, OperationalState
 from stayeasy.core.money import MoneyDecimal
+from stayeasy.core.text import require_text
 
 
 def _validate_tz(value: str) -> str:
     try:
         ZoneInfo(value)
-    except ZoneInfoNotFoundError as exc:
+    except (ZoneInfoNotFoundError, OSError) as exc:
+        # Region folders such as "America" can surface as file errors.
         raise ValueError(f"Unknown IANA timezone: {value!r}") from exc
     return value
 
@@ -53,6 +55,11 @@ class HotelUpsert(BaseModel):
     default_check_in_time: str | None = Field(default=None, max_length=10)
     default_check_out_time: str | None = Field(default=None, max_length=10)
 
+    @field_validator("name", "code")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
     @field_validator("timezone")
     @classmethod
     def check_timezone(cls, value: str) -> str:
@@ -85,6 +92,11 @@ class PropertyUpdate(BaseModel):
     contact_email: str | None = Field(default=None, max_length=255)
     default_check_in_time: str | None = Field(default=None, max_length=10)
     default_check_out_time: str | None = Field(default=None, max_length=10)
+
+    @field_validator("name", "code")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
     @field_validator("name", "code", "timezone", "currency_code")
     @classmethod
@@ -136,12 +148,22 @@ class FloorCreate(BaseModel):
     display_order: int = Field(default=0, ge=-100, le=1000)
     description: str | None = Field(default=None, max_length=500)
 
+    @field_validator("name")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class FloorUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     display_order: int | None = Field(default=None, ge=-100, le=1000)
     description: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class FloorResponse(BaseModel):
@@ -166,6 +188,11 @@ class RoomTypeCreate(BaseModel):
     max_occupancy: int = Field(ge=1, le=20)
     base_rate: MoneyDecimal = Field(ge=Decimal("0.00"))
 
+    @field_validator("code", "name")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class RoomTypeUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -174,6 +201,11 @@ class RoomTypeUpdate(BaseModel):
     max_occupancy: int | None = Field(default=None, ge=1, le=20)
     base_rate: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class RoomTypeResponse(BaseModel):
@@ -201,6 +233,11 @@ class RoomCreate(BaseModel):
     operational_state: OperationalState = OperationalState.READY
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("room_number")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class RoomUpdate(BaseModel):
     room_number: str | None = Field(default=None, min_length=1, max_length=32)
@@ -210,9 +247,19 @@ class RoomUpdate(BaseModel):
     base_rate_override: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("room_number")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class RoomLifecycleRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class RoomStateUpdate(BaseModel):

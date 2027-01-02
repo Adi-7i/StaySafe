@@ -14,6 +14,7 @@ from stayeasy.core.constants import (
     StayStatus,
 )
 from stayeasy.core.money import MoneyDecimal
+from stayeasy.core.text import require_text
 from stayeasy.modules.guests.rules import normalize_guest_name
 
 
@@ -64,9 +65,19 @@ class ReservationAmendRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     reason: str = Field(min_length=2, max_length=500)
 
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class BookingCancelRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class CheckInRequest(BaseModel):
@@ -90,6 +101,11 @@ class RoomChangeRequest(BaseModel):
     effective_date: date
     nightly_rate_override: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
     reason: str = Field(min_length=2, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class OccupantResponse(BaseModel):

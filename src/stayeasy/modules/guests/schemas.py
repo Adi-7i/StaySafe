@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from stayeasy.core.constants import GuestIdType, IdVerificationStatus
+from stayeasy.core.text import require_text
 from stayeasy.modules.guests.rules import (
     mask_document_reference,
     normalize_email_address,
@@ -91,6 +92,11 @@ class GuestUpdate(BaseModel):
 
 class GuestArchiveRequest(BaseModel):
     reason: str = Field(min_length=2, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class GuestSummaryResponse(BaseModel):

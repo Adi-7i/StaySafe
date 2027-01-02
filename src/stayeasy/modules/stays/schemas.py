@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from stayeasy.core.constants import (
     AllocationStatus,
@@ -16,6 +16,7 @@ from stayeasy.core.constants import (
     StayStatus,
 )
 from stayeasy.core.money import MoneyDecimal
+from stayeasy.core.text import require_text
 from stayeasy.modules.bookings.schemas import AllocationResponse, OccupantInput, OccupantResponse
 from stayeasy.modules.guests.schemas import GuestCreate
 
@@ -53,12 +54,22 @@ class StayExtensionRequest(BaseModel):
     reason: str = Field(default="Guest requested stay extension", min_length=2, max_length=500)
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class StayRoomTransferRequest(BaseModel):
     new_room_id: uuid.UUID
     effective_date: date | None = None
     nightly_rate_override: MoneyDecimal | None = Field(default=None, ge=Decimal("0.00"))
     reason: str = Field(min_length=2, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class StayCheckOutRequest(BaseModel):

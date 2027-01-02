@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from stayeasy.core.constants import (
     AdjustmentType,
@@ -16,6 +16,7 @@ from stayeasy.core.constants import (
     PaymentType,
 )
 from stayeasy.core.money import ZERO_MONEY, ExactMoneyDecimal
+from stayeasy.core.text import require_text
 
 
 class PaymentEntryCreate(BaseModel):
@@ -40,17 +41,32 @@ class RefundOrReversalCreate(BaseModel):
     reference_code: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class DiscountCreate(BaseModel):
     amount: ExactMoneyDecimal = Field(gt=Decimal("0.00"))
     reason: str = Field(min_length=2, max_length=500)
     notes: str | None = Field(default=None, max_length=1000)
 
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
+
 
 class ChargeAdjustmentCreate(BaseModel):
     amount: ExactMoneyDecimal = Field(gt=Decimal("0.00"))
     reason: str = Field(min_length=2, max_length=500)
     notes: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def check_text(cls, value: str | None) -> str | None:
+        return require_text(value)
 
 
 class PaymentResponse(BaseModel):

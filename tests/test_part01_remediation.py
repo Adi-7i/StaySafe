@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.exc import DataError, OperationalError
 
 from stayeasy.core.config import Settings
@@ -16,12 +16,34 @@ from stayeasy.core.exceptions import ForbiddenError
 from stayeasy.core.time import BusinessDate
 from stayeasy.main import create_app
 from stayeasy.modules.accounts.permissions import Permission
-from stayeasy.modules.bookings.schemas import BookingCreate, OccupantInput
+from stayeasy.modules.bookings.schemas import (
+    BookingCancelRequest,
+    BookingCreate,
+    OccupantInput,
+    ReservationAmendRequest,
+    RoomChangeRequest,
+)
 from stayeasy.modules.bookings.service import create_booking
 from stayeasy.modules.dashboard.schemas import GlobalSearchRequest
 from stayeasy.modules.guests.rules import normalize_name_query
-from stayeasy.modules.guests.schemas import GuestCreate, GuestUpdate
-from stayeasy.modules.hotel.schemas import PropertyUpdate
+from stayeasy.modules.guests.schemas import GuestArchiveRequest, GuestCreate, GuestUpdate
+from stayeasy.modules.hotel.schemas import (
+    FloorCreate,
+    FloorUpdate,
+    HotelUpsert,
+    PropertyUpdate,
+    RoomCreate,
+    RoomLifecycleRequest,
+    RoomTypeCreate,
+    RoomTypeUpdate,
+    RoomUpdate,
+)
+from stayeasy.modules.payments.schemas import (
+    ChargeAdjustmentCreate,
+    DiscountCreate,
+    RefundOrReversalCreate,
+)
+from stayeasy.modules.stays.schemas import StayExtensionRequest, StayRoomTransferRequest
 from tests.conftest import make_actor
 
 
@@ -144,3 +166,43 @@ def test_automatic_check_in_requires_check_in_permission(test_settings: Settings
     with pytest.raises(ForbiddenError):
         create_booking(db, payload=payload, actor=actor, settings=test_settings)
     db.add.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("schema", "field"),
+    [
+        (HotelUpsert, "name"),
+        (HotelUpsert, "code"),
+        (PropertyUpdate, "name"),
+        (PropertyUpdate, "code"),
+        (FloorCreate, "name"),
+        (FloorUpdate, "name"),
+        (RoomTypeCreate, "code"),
+        (RoomTypeCreate, "name"),
+        (RoomTypeUpdate, "name"),
+        (RoomCreate, "room_number"),
+        (RoomUpdate, "room_number"),
+        (RoomLifecycleRequest, "reason"),
+        (GuestArchiveRequest, "reason"),
+        (ReservationAmendRequest, "reason"),
+        (BookingCancelRequest, "reason"),
+        (RoomChangeRequest, "reason"),
+        (StayExtensionRequest, "reason"),
+        (StayRoomTransferRequest, "reason"),
+        (RefundOrReversalCreate, "reason"),
+        (DiscountCreate, "reason"),
+        (ChargeAdjustmentCreate, "reason"),
+    ],
+)
+def test_blank_text_is_rejected(schema: type[BaseModel], field: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        schema.model_validate({field: "   "})
+    messages = {error["loc"]: error["msg"] for error in caught.value.errors()}
+    assert "cannot be blank" in messages[(field,)]
+
+
+@pytest.mark.parametrize("value", ["America", "Not/AZone", "../etc/passwd", ""])
+def test_invalid_timezone_is_a_validation_error(value: str) -> None:
+    with pytest.raises(ValidationError):
+        PropertyUpdate(timezone=value)
+    assert PropertyUpdate(timezone="Asia/Kolkata").timezone == "Asia/Kolkata"
